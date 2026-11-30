@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::dash::{CLIENTS_MAX, LAN_BRIDGE, is_mac};
 
 const TABLE: &str = "f50_client_limits";
-const TIMEOUT: Duration = Duration::from_secs(4);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(4);
 const CHECKPOINT: Duration = Duration::from_secs(60);
 pub(crate) const MAX_CAP: i64 = 9_007_199_254_740_991;
 pub(crate) const MAX_KBPS: i64 = 1_000_000;
@@ -40,7 +40,7 @@ impl Limit {
 }
 
 type Limits = BTreeMap<String, Limit>;
-type Addresses = BTreeSet<IpAddr>;
+pub(crate) type Addresses = BTreeSet<IpAddr>;
 
 #[derive(Debug)]
 pub(crate) struct ClientLimits {
@@ -208,15 +208,7 @@ impl ClientLimits {
             apply_rules(&current, &local).await?;
         } else if addresses.as_ref() != Some(&local) {
             // Address changes must not replace the live quota or rate buckets.
-            let mut script = String::new();
-            for (suffix, v4) in [("4", true), ("6", false)] {
-                let _ = writeln!(script, "flush set bridge {TABLE} router{suffix}");
-                let list = address_list(&local, v4);
-                if !list.is_empty() {
-                    let _ = writeln!(script, "add element bridge {TABLE} router{suffix} {{ {list} }}");
-                }
-            }
-            nft(script).await?;
+            update_router_sets(TABLE, &local).await?;
         }
         *addresses = Some(local);
         Ok(())
@@ -227,7 +219,7 @@ fn decode<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_str(text).map_err(|e| Error::failed(e.to_string()))
 }
 
-async fn local_addresses() -> Result<Addresses> {
+pub(crate) async fn local_addresses() -> Result<Addresses> {
     let out = Cmd::new("ip").args(["-j", "address", "show"]).timeout(TIMEOUT).ok().await?;
     let links: Vec<Value> = decode(&out)?;
     Ok(links
@@ -272,30 +264,27 @@ fn read_usage(limits: &mut Limits, table: &Value) {
     }
 }
 
-async fn reload_firewall(limited: bool) -> Result<()> {
+pub(crate) async fn reload_firewall(limited: bool) -> Result<()> {
     Cmd::new("/sbin/fw4").arg("reload").timeout(TIMEOUT).ok().await?;
-    if limited {
-        let out = Cmd::new("nft").args(["-j", "list", "flowtables", "inet"]).timeout(TIMEOUT).ok().await?;
-        let tables: Value = decode(&out)?;
-        if tables["nftables"].as_array().is_some_and(|items| {
-            items.iter().any(|item| item["flowtable"]["table"] == "fw4" && item["flowtable"]["name"] == "ft")
-        }) {
-            return Err(Error::failed("firewall flow offloading is incompatible with client limits on this firmware"));
-        }
+    if limited && flow_offload_active().await? {
+        return Err(Error::failed("firewall flow offloading is incompatible with client limits on this firmware"));
     }
     Ok(())
 }
 
-async fn nft(script: String) -> Result<()> {
+pub(crate) async fn flow_offload_active() -> Result<bool> {
+    let out = Cmd::new("nft").args(["-j", "list", "flowtables", "inet"]).timeout(TIMEOUT).ok().await?;
+    let tables: Value = decode(&out)?;
+    Ok(tables["nftables"].as_array().is_some_and(|items| {
+        items.iter().any(|item| item["flowtable"]["table"] == "fw4" && item["flowtable"]["name"] == "ft")
+    }))
+}
+
+pub(crate) async fn nft(script: String) -> Result<()> {
     Cmd::new("nft").args(["-f", "-"]).stdin(script.into_bytes()).timeout(TIMEOUT).ok().await.map(drop)
 }
 
-async fn apply_rules(limits: &Limits, addresses: &Addresses) -> Result<()> {
-    let mut script = format!("table bridge {TABLE}\ndelete table bridge {TABLE}\n");
-    if limits.is_empty() {
-        return nft(script).await;
-    }
-    let _ = writeln!(script, "table bridge {TABLE} {{");
+pub(crate) fn router_sets(script: &mut String, addresses: &Addresses) {
     for (suffix, v4) in [("4", true), ("6", false)] {
         let _ = writeln!(script, "set router{suffix} {{ type ipv{suffix}_addr;");
         let list = address_list(addresses, v4);
@@ -304,19 +293,45 @@ async fn apply_rules(limits: &Limits, addresses: &Addresses) -> Result<()> {
         }
         let _ = writeln!(script, "}}");
     }
+}
+
+pub(crate) async fn update_router_sets(table: &str, addresses: &Addresses) -> Result<()> {
+    let mut script = String::new();
+    for (suffix, v4) in [("4", true), ("6", false)] {
+        let _ = writeln!(script, "flush set bridge {table} router{suffix}");
+        let list = address_list(addresses, v4);
+        if !list.is_empty() {
+            let _ = writeln!(script, "add element bridge {table} router{suffix} {{ {list} }}");
+        }
+    }
+    nft(script).await
+}
+
+pub(crate) fn routed_lan_chain(script: &mut String, hook: &str, bridge: &str, local: &str, priority: u8) {
+    let _ = writeln!(script, "chain {hook} {{ type filter hook {hook} priority {priority}; policy accept;");
+    let _ = writeln!(script, "meta {bridge} != \"{LAN_BRIDGE}\" return");
+    let _ = writeln!(script, "ether type != {{ ip, ip6 }} return");
+    let _ = writeln!(script, "ether daddr & 01:00:00:00:00:00 != 00:00:00:00:00:00 return");
+    let _ = writeln!(script, "ip {local} @router4 return");
+    let _ = writeln!(script, "ip6 {local} @router6 return");
+    let _ = writeln!(script, "ip6 {local} fe80::/10 return");
+}
+
+async fn apply_rules(limits: &Limits, addresses: &Addresses) -> Result<()> {
+    let mut script = format!("table bridge {TABLE}\ndelete table bridge {TABLE}\n");
+    if limits.is_empty() {
+        return nft(script).await;
+    }
+    let _ = writeln!(script, "table bridge {TABLE} {{");
+    router_sets(&mut script, addresses);
     for (mac, p) in limits.iter().filter(|(_, p)| p.cap_bytes != 0) {
         let name = quota_name(mac);
         let used = p.used_bytes.min(p.cap_bytes);
         let _ = writeln!(script, "quota {name} {{ over {} bytes used {used} bytes; }}", p.cap_bytes);
     }
-    for (hook, bridge, side, local) in [("input", "ibrname", "saddr", "daddr"), ("output", "obrname", "daddr", "saddr")] {
-        let _ = writeln!(script, "chain {hook} {{ type filter hook {hook} priority 0; policy accept;");
-        let _ = writeln!(script, "meta {bridge} != \"{LAN_BRIDGE}\" return");
-        let _ = writeln!(script, "ether type != {{ ip, ip6 }} return");
-        let _ = writeln!(script, "ether daddr & 01:00:00:00:00:00 != 00:00:00:00:00:00 return");
-        let _ = writeln!(script, "ip {local} @router4 return");
-        let _ = writeln!(script, "ip6 {local} @router6 return");
-        let _ = writeln!(script, "ip6 {local} fe80::/10 return");
+    for (hook, bridge, side, local) in [("input", "ibrname", "saddr", "daddr"), ("output", "obrname", "daddr", "saddr")]
+    {
+        routed_lan_chain(&mut script, hook, bridge, local, 0);
         for (mac, p) in limits {
             let rate = if hook == "input" { p.upload_kbps } else { p.download_kbps };
             let client = format!("ether {side} {mac}");

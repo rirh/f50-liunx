@@ -54,8 +54,6 @@ pub struct HwConfig {
     /// How long the IPA delegate waits for the packet domain before refusing (FINDINGS 13f).
     pub dele_wait: Duration,
 
-    /// How long after the post stage starts the boot counts as good (the shell's `sleep 30`).
-    pub post_delay: Duration,
     /// How long the early recorder keeps writing (preinit started it with 420 s).
     pub recorder_window: Duration,
     /// Where the early recorder writes in the Linux slot's boot partition: this many bytes in (48 MiB) ...
@@ -87,7 +85,6 @@ impl Default for HwConfig {
             modprobe: "/sbin/modprobe".into(),
             autoload_allow: vec!["/etc/f50d/autoload-allow-all".into(), "/etc/f50/autoload-allow-all".into()],
             dele_wait: Duration::from_secs(180),
-            post_delay: Duration::from_secs(30),
             recorder_window: Duration::from_secs(420),
             recorder_offset: 12288 * 4096,
             recorder_max: 2048 * 4096,

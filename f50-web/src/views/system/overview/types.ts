@@ -105,6 +105,12 @@ export interface Station {
 
 export interface ConnectedClient extends Station {
   connection: "wifi" | "usb" | "ethernet";
+  traffic?: ClientTraffic;
+}
+
+export interface ClientTraffic {
+  upload_bytes: number;
+  download_bytes: number;
 }
 
 export interface ClientLimit {
@@ -130,6 +136,7 @@ export interface Clients {
   leases: Lease[];
   limits?: Record<string, ClientLimit> | null;
   limits_active?: boolean;
+  traffic?: Record<string, ClientTraffic> | null;
 }
 
 /** One poll of the live figures, derived for the charts. */

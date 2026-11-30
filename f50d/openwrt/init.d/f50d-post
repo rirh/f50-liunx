@@ -1,7 +1,6 @@
 #!/bin/sh /etc/rc.common
-# f50d boot stage "post": 30 s after everything else, the boot counts as good - the Linux slot is re-armed with its
-# attempts (or locked) and the initramfs' boot count cleared (f50-next-boot --rearm). Without this, N boots in a
-# row and LK falls back to Android. Replaces f50-post's bootok instance; its other instances are the daemon's.
+# f50d boot stage "post": confirm the local management API and Web page before re-arming the Linux slot and
+# clearing the initramfs' boot count. Unconfirmed boots keep the existing retry and Android fallback behavior.
 START=99
 USE_PROCD=1
 

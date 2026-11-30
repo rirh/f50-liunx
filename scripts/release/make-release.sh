@@ -1,10 +1,11 @@
 #!/bin/sh
-# Maintainer: build the generic release assets used by ./install.sh (prebuilt mode) and optionally publish them.
+# Maintainer: build the generic OTA assets and optionally publish them.
 #   scripts/release/make-release.sh --next-tag      print the tag of the next release: vYYYY.MM.DD.N for today (UTC), N one
-#                                          more than the highest N of today's releases and tags (1 for the first)
+#                                          more than the highest N of today's local and origin tags (1 for the first)
+#   scripts/release/make-release.sh --push-tag     push a new tag to origin for GitHub Actions to build and publish
 #   scripts/release/make-release.sh --check-tag TAG  only check TAG as a new release's tag (below); prints it
 #   scripts/release/make-release.sh TAG             build into release/TAG and audit the contents
-#   scripts/release/make-release.sh TAG --publish   also create/update the GitHub release (gh)
+#   scripts/release/make-release.sh TAG --publish   also publish the existing tag's GitHub release (gh)
 #   scripts/release/make-release.sh TAG --publish --prerelease   create it as a prerelease: never "latest", so f50-update and
 #                                          the installers do not offer it until it is promoted on GitHub
 #   --any-date                             take a TAG whose day is not today (a build that went on past midnight, a
@@ -16,23 +17,21 @@
 # The assets must never contain proprietary files or anything from a particular device: the audit below fails the
 # build if firmware, Android userspace, host keys or local settings end up in an image.
 set -eu
-USAGE='usage: scripts/release/make-release.sh TAG [--publish [--prerelease]] [--any-date] | --next-tag | --check-tag TAG [--any-date]'
+USAGE='usage: scripts/release/make-release.sh TAG [--publish [--prerelease]] [--any-date] | --next-tag | --push-tag | --check-tag TAG [--any-date]'
 TOP=$(cd "$(dirname "$0")/../.." && pwd)
-REPO=${F50_REPO:-dikeckaan/mu300-linux}
+REPO=${F50_REPO:-rirh/f50-liunx}
 # tag_ok, tag_key, newer: the release tags (the same block as f50-update's)
 . "$TOP/installer/lib/releases.sh"
 # today: the day of a release built now, as its tag writes it (F50_TODAY stands in for the clock in the tests)
 today() { echo "${F50_TODAY:-$(date -u +%Y.%m.%d)}"; }
-# next_tag: vYYYY.MM.DD.N for today. What counts: GitHub's releases (drafts and prereleases too, as gh lists them to
-# the maintainer) and the tags, here and on origin. Without GitHub's answer there is no next tag: a guess could
-# take the name of a release that exists.
+# next_tag: vYYYY.MM.DD.N for today, from the tags here and on origin.
 next_tag() {
     _day=v$(today)
-    _rel=$(gh release list -R "$REPO" --limit 200 --json tagName -q '.[].tagName') ||
-        { echo "cannot read the releases of $REPO (gh): no tag is guessed" >&2; return 1; }
+    _remote=$(git -C "$TOP" ls-remote --refs --tags origin "refs/tags/$_day.*") ||
+        { echo "cannot read release tags on origin" >&2; return 1; }
+    _local=$(git -C "$TOP" tag -l "$_day.*") || return 1
     _n=0
-    for _t in $_rel $(git -C "$TOP" tag -l "$_day.*") \
-        $(git -C "$TOP" ls-remote --tags origin "refs/tags/$_day.*" 2>/dev/null | sed -n 's|.*refs/tags/\([^^]*\).*|\1|p'); do
+    for _t in $_local $(printf '%s\n' "$_remote" | sed -n 's|.*refs/tags/||p'); do
         case $_t in "$_day".*) tag_ok "$_t" || continue; [ "${_t##*.}" -le "$_n" ] || _n=${_t##*.} ;; esac
     done
     [ "$_n" -lt 99 ] || { echo "$_day has 99 releases already" >&2; return 1; }
@@ -45,7 +44,7 @@ check_tag() {
         *) echo "$1 is not a tag for a new release: those are vYYYY.MM.DD.N, the day and its N (scripts/release/make-release.sh --next-tag; docs/research/FINDINGS.md 125)" >&2; return 1 ;;
     esac
     [ -n "$ANY_DATE" ] || [ "${1%.*}" = "v$(today)" ] ||
-        { echo "$1 is not of today (v$(today)): a release is named after the day it is built (--any-date takes it anyway)" >&2; return 1; }
+        { echo "$1 is not of today (v$(today)); use --any-date to build an existing tag" >&2; return 1; }
 }
 ARG= PUBLISH="" PRERELEASE="" ANY_DATE="" MODE=build
 for a in "$@"; do
@@ -54,6 +53,7 @@ for a in "$@"; do
         --prerelease) PRERELEASE=--prerelease ;;
         --any-date) ANY_DATE=1 ;;
         --next-tag) MODE=next ;;
+        --push-tag) MODE=push ;;
         --check-tag) MODE=check ;;
         -*) echo "unknown option $a ($USAGE)" >&2; exit 1 ;;
         *) [ -z "$ARG" ] || { echo "$USAGE" >&2; exit 1; }; ARG=$a ;;
@@ -61,6 +61,14 @@ for a in "$@"; do
 done
 case $MODE in
     next) [ -z "$ARG" ] || { echo "$USAGE" >&2; exit 1; }; next_tag; exit ;;
+    push)
+        [ -z "$ARG" ] || { echo "$USAGE" >&2; exit 1; }
+        status=$(git -C "$TOP" status --porcelain)
+        [ -z "$status" ] || { echo "commit your changes first: the release must match a commit" >&2; exit 1; }
+        TAG=$(next_tag)
+        git -C "$TOP" push origin "HEAD:refs/tags/$TAG"
+        echo "Pushed $TAG. Follow the release build at https://github.com/$REPO/actions/workflows/release.yml"
+        exit ;;
     check) [ -n "$ARG" ] || { echo "$USAGE" >&2; exit 1; }; check_tag "$ARG" || exit 1; echo "$ARG"; exit 0 ;;
 esac
 TAG=$ARG
@@ -158,7 +166,7 @@ plain=$(tar -tzf "$D/f50-openwrt-rootfs.tar.gz" | sed 's|^\./||')
 for f in usr/libexec/rpcd/f50dash; do
     ! printf '%s\n' "$plain" | grep -qx "$f" || { echo "f50-openwrt-rootfs has $f, the backend f50d replaces"; fail=1; }
 done
-for f in usr/sbin/f50d www/f50/index.html etc/f50/packages.txt usr/lib/lua/luci/i18n/base.tr.lmo usr/lib/lua/luci/i18n/base.zh-cn.lmo; do
+for f in usr/sbin/f50d usr/bin/f50-update opt/f50/bin/f50-update opt/f50/bin/f50-next-boot www/index.html www/app-update-checker.worker.js etc/f50/packages.txt usr/lib/lua/luci/i18n/base.tr.lmo usr/lib/lua/luci/i18n/base.zh-cn.lmo; do
     printf '%s\n' "$plain" | grep -qx "$f" || { echo "f50-openwrt-rootfs lacks $f"; fail=1; }
 done
 # what the package list changed since the last release (F50_PREV_RELEASE: its directory, with the assets)
@@ -242,9 +250,10 @@ commit=$(git -C "$TOP" rev-parse HEAD)
 kernel_rev=$(sed -n 's/^KERNEL_REV=//p' "$TOP/kernel/vendor/build-all.sh")
 modules_rev=$(sed -n 's/^MODULES_REV=//p' "$TOP/kernel/vendor/build-all.sh")
 notes=$(mktemp "${TMPDIR:-/tmp}/f50-notes.XXXXXX")
+trap 'rm -f "$notes"' EXIT
 cat > "$notes" <<EOF
-Prebuilt images for \`./install.sh\` (ZTE F50: OpenWrt with f50d and the web console). Check your device
-first with \`./install.sh --check\`.
+OTA assets for ZTE F50 running OpenWrt with f50d and the web console. Use \`f50-update check\` to see the
+installed and available releases. For a first installation from stock Android, see the project README.
 
 | file | contents |
 |---|---|
@@ -253,27 +262,34 @@ first with \`./install.sh --check\`.
 | f50-update | the on-device updater of this release (\`f50-update apply\` switches to it before it changes anything) |
 | f50-*-rootfs.diff-<tag>.tar.gz | an image without the files the image of release <tag> (one of the five before this one) had as they are: \`f50-update apply\` on a device that runs <tag> downloads it instead of the whole image, takes the rest from the installed system, and installs it only when the result is, file for file, the image this release's signed manifest describes (else it downloads the whole image) |
 | f50-*-rootfs.manifest.gz | the list of each image's files (type, mode, owner, size, sha256), which the image also carries: an update reads it to tell the image's files from yours, and carries yours over |
-| f50-magisk-*.zip | attached a few minutes later by the Magisk installers workflow, one per system and kernel. Two ways to use one: install it in **Magisk** on the device (no computer), or **unpack it on a computer** and run \`start.cmd\` / \`sh start.sh\` (\`start-gui\` for the window): the project's installer, with that system and kernel, offline (\`START-HERE.md\` in the zip; adb from Google's platform-tools is not included) |
 | (the VPN) | not part of this release: the VPN toolkit (\`f50-vpn\`) is the module of https://github.com/dikeckaan/mu300-linux-vpn |
 
-The images contain **no proprietary files**: the installer pulls the Wi-Fi/Bluetooth firmware and the Android
-modem/GPU userspace from your own device and adds them during installation. They carry a static adbd (AOSP
-platform-tools, built by \`device-tools/adbd/build.sh\`) for adb to Linux over USB, which is **on by default and lets every
-computer in**: whoever can plug a cable into the device gets a root shell without a password. To close it:
-the web console's USB page (adb: off, or only authorised keys). A device where adb was turned off, or set up with a key, before this release stays as it was.
+The installer supplies the device's Wi-Fi/Bluetooth firmware and Android modem/GPU userspace from stock Android.
+USB ADB accepts authorised keys by default, and the computer installer enrolls this computer's key by default.
+An upgrade keeps the device's explicit ADB mode and authorised keys.
 
 Built from $REPO@$commit with \`kernel/vendor/build-all.sh\` and \`scripts/release/make-release.sh\`.
 Corresponding source (GPL): kernel https://github.com/Enceka/android_kernel_zte_ums9620_mifi_u30air/tree/$kernel_rev ,
 Wi-Fi/Bluetooth/Mali modules https://github.com/realme-kernel-opensource/realme_C51_C53_Narzo-N53-AndroidT-kernel-source/tree/$modules_rev ,
 patches in \`kernel/vendor/patches\`. OpenWrt and busybox packages come from their distributions' archives.
-News and releases: the Telegram channel https://t.me/f50project
 EOF
-if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+if [ -n "${ONE_NODE:-}" ] && [ "${F50_PROXY:-1}" != 0 ]; then
+    app_rev=$(git -C "$ONE_NODE/app" rev-parse HEAD)
+    core_rev=$(git -C "$ONE_NODE/core" rev-parse HEAD)
+    printf '\nOne Node inputs: app `%s`, core `%s`.\n' "$app_rev" "$core_rev" >> "$notes"
+fi
+if draft=$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft 2>/dev/null); then
+    if [ "$draft" != true ]; then
+        echo "$TAG is already published"
+        exit 0
+    fi
     # shellcheck disable=SC2086
     gh release upload "$TAG" -R "$REPO" --clobber "$D"/*.tar.gz "$D"/*.manifest.gz "$D/f50-update" "$D/f50-release" "$D/SHA256SUMS" $SIG
+    release_type=--prerelease=false
+    [ -z "$PRERELEASE" ] || release_type=$PRERELEASE
+    gh release edit "$TAG" -R "$REPO" --draft=false "$release_type"
 else
     # shellcheck disable=SC2086
-    gh release create "$TAG" -R "$REPO" --target "$commit" --title "F50 Linux $TAG" --notes-file "$notes" $PRERELEASE \
+    gh release create "$TAG" -R "$REPO" --verify-tag --title "F50 Linux $TAG" --notes-file "$notes" $PRERELEASE \
       "$D"/*.tar.gz "$D"/*.manifest.gz "$D/f50-update" "$D/f50-release" "$D/SHA256SUMS" $SIG
 fi
-rm -f "$notes"

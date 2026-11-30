@@ -9,12 +9,13 @@ import "@/index.css";
 import { Provider } from "jotai";
 import ReactDOM from "react-dom/client";
 
-// The console's pages live at the site root (/, /sms, ...); its files stay under /f50/ (vite.config.ts). Addresses of the
-// hash-router console it replaced (/f50/#/sms, /#/sms) and its old home (/f50/) are rewritten before the router reads them.
+// Normalize direct index.html visits and old console bookmarks before the router reads them.
 {
   const { pathname, search, hash } = window.location;
   if (hash.startsWith("#/")) window.history.replaceState(null, "", hash.slice(1));
-  else if (/^\/f50(\/(index\.html)?)?$/.test(pathname))
+  else if (
+    pathname === "/index.html" || /^\/f50(\/(index\.html)?)?$/.test(pathname)
+  )
     window.history.replaceState(null, "", `/${search}`);
 }
 

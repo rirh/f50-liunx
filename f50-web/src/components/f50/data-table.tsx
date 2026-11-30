@@ -22,12 +22,14 @@ export function DataTable<T extends RowData>({
   getRowId,
   filter = "",
   empty,
+  compact = false,
 }: {
   data: T[];
   columns: TableColumn<T>[];
   getRowId: (row: T, index: number) => string;
   filter?: string;
   empty?: string;
+  compact?: boolean;
 }) {
   const table = useTable({
     features: tableFeaturesSet,
@@ -50,7 +52,7 @@ export function DataTable<T extends RowData>({
                 return (
                   <TableHead
                     key={h.id}
-                    className="whitespace-nowrap"
+                    className={compact ? "h-8 text-xs" : undefined}
                     aria-sort={
                       sorted
                         ? sorted === "asc"
@@ -88,7 +90,10 @@ export function DataTable<T extends RowData>({
             rows.map((row) => (
               <TableRow key={row.id}>
                 {row.getAllCells().map((cell) => (
-                  <TableCell key={cell.id}>
+                  <TableCell
+                    key={cell.id}
+                    className={compact ? "py-1 text-xs" : undefined}
+                  >
                     <table.FlexRender cell={cell} />
                   </TableCell>
                 ))}

@@ -43,7 +43,7 @@
 #   F50_ANS_BOOT_ATTEMPTS=1..6           failed boots before Android (asked with default Linux)
 #   F50_ANS_HOTSPOT=yes|no               copy Android's hotspot name and password
 #   F50_ANS_GPU=yes|no                   the Mali GPU userspace
-#   F50_ANS_ADB=yes|no                   adb to Linux (on for every computer): this computer's key only
+#   F50_ANS_ADB=yes|no                   enrol this computer's Linux ADB key on a fresh install (default yes)
 #   F50_ANS_EXISTING=update|wipe         Linux is installed already
 #   F50_ANS_ERASE_SD=ERASE               a new filesystem on the SD card erases it
 #   F50_ANS_KEEP_PASSWORD=yes|no         an update of a system with a login password: keep it (its current password
@@ -61,7 +61,7 @@
 # release's updater may not carry over everything of the user's): F50_DOWNGRADE=yes allows it.
 # It asks for the language (F50_LANG=en|zh skips that).
 #
-# Build:    needs adb, docker, python3, lz4 and the kernel outputs in $F50_KERNEL_OUT (default: out/, kernel/vendor/build-all.sh).
+# Build:    needs adb, docker, python3, lz4 and the vendor kernel outputs in $F50_KERNEL_OUT (default: out/).
 # The images contain no proprietary files from this repository: Wi-Fi/Bluetooth firmware and the Android modem/GPU
 # userspace are pulled from *your* device into $F50_WORK (default: work/), never leave the host except to your device.
 # $F50_WORK/vendor.key ties them to that device and its firmware: another device or firmware pulls them again.
@@ -69,7 +69,6 @@
 # engine as built instead of building them a second time; run on its own, the installer has them built there.
 set -eu
 TOP=$(cd "$(dirname "$0")" && pwd)
-KOUT=${F50_KERNEL_OUT:-$TOP/out}
 WORK=${F50_WORK:-$TOP/work}
 OWRT_VER=25.12.6
 T=/data/local/tmp
@@ -108,6 +107,9 @@ fi
 choose_language
 [ $CHECK_ONLY = 0 ] || [ $BACKUP_ONLY = 0 ] || die "$(t '--check and --backup cannot be combined')"
 progress hello script install.sh version 1 mode "$([ $CHECK_ONLY = 1 ] && echo check || { [ $BACKUP_ONLY = 1 ] && echo backup || echo $MODE; })"
+KOUT=${F50_KERNEL_OUT:-$TOP/out}
+KERNEL=5.4
+[ "${F50_KERNEL:-$KERNEL}" = "$KERNEL" ] || die "$(t 'only the 5.4 vendor kernel is supported by the installer')"
 # su_do: installer/lib/host-tools.sh (a root adb shell as stock F50 has it, or su)
 
 # Never stream a binary through `adb exec-out "su -c ..."`. On some devices su gives the command a pty, and
@@ -173,7 +175,8 @@ need="adb"
 find_adb || true
 for c in $need; do command -v $c >/dev/null || die "$(t '{1} not found' "$c")"; done
 if [ $CHECK_ONLY = 0 ]; then
-    [ -f "$KOUT/Image" ] && ls "$KOUT"/modules/*.ko >/dev/null 2>&1 || die "$(t 'kernel outputs missing in {1} (run kernel/vendor/build-all.sh)' "$KOUT")"
+    [ -f "$KOUT/Image" ] && ls "$KOUT"/modules/*.ko >/dev/null 2>&1 ||
+        die "$(t 'kernel outputs missing in {1} (run kernel/vendor/build-all.sh)' "$KOUT")"
 fi
 . "$TOP/installer/lib/linux-mode.sh"
 . "$TOP/installer/lib/usb-adb.sh"
@@ -612,8 +615,7 @@ fi
 # ---------------------------------------------------------------- choices
 step choices 10
 say "$(t 'Installing OpenWrt {1} (router, LuCI web UI) with the 5.4 vendor kernel' "$OWRT_VER")"
-# the one system, the one kernel: nothing to choose, only whether it fits here
-OSES=openwrt; BOOT_OS=openwrt; KERNEL=5.4
+OSES=openwrt; BOOT_OS=openwrt
 [ $SIZE -ge $NEED_OPENWRT ] ||
     die "$(t 'that choice needs about {1} MiB and this device has {2} MiB of free space' "$((NEED_OPENWRT / 1048576))" "$((SIZE / 1048576))")"
 ask dl "$(t 'Boot Linux by default instead of Android (falls back to Android if Linux fails)? (yes/no)')" yes F50_ANS_DEFAULT_LINUX
@@ -640,17 +642,6 @@ fi
 ask hs "$(t "Copy Android's hotspot name and password to Linux? (yes/no)")" yes F50_ANS_HOTSPOT  # kept as-is when updating
 IMPORT_HOTSPOT=0; [ "$hs" = yes ] && IMPORT_HOTSPOT=1
 ask gpu "$(t 'Include the Mali GPU (OpenCL) userspace (~90 MiB)? (yes/no)')" yes F50_ANS_GPU
-# adb over USB to Linux is on in every system and lets every computer in, with a root shell and no password (the
-# owner's decision of 2026-10-13, FINDINGS 70; on the device: f50-usb adb auth open|keys, f50-usb adb off). The
-# one thing to choose here is to close it to all but this computer from the first boot on: its adb key, which the
-# installer runs with anyway, is then the one authorised, and adb takes authorised keys only.
-ADB=0 ADB_KEY=
-ask ab "$(t "adb to Linux over USB is on and lets every computer in: a root shell without a password for anyone who plugs in a cable. Let in only this computer's adb key (~/.android/adbkey.pub) instead? (yes/no)")" no F50_ANS_ADB
-if [ "$ab" = yes ]; then
-    ADB_KEY=$(adb_pubkey "${ANDROID_USER_HOME:-$HOME/.android}/adbkey.pub") ||
-        die "$(t 'no adb key of this computer to authorise ({1})' "$HOME/.android/adbkey.pub")"
-    ADB=1
-fi
 FORMAT=0; WIPE_LEGACY=0; UPDATE=0
 if [ $existing = no ]; then
     FORMAT=1
@@ -670,6 +661,20 @@ fi
 if [ $SD_MODE = 1 ] && [ $FORMAT = 1 ]; then
     ask erase "$(t 'Everything on the SD card ({1}, {2}) will be erased. Type ERASE to continue' "$SD_DEV" "$(gib $SIZE)")" no F50_ANS_ERASE_SD
     [ "$erase" = ERASE ] || die "$(t 'cancelled')"
+fi
+# Fresh installs authorise the installing computer by default. Upgrades carry the existing USB ADB state.
+ADB=0 ADB_KEY=
+if [ "$UPDATE" = 0 ]; then
+    ask ab "$(t "Authorise this computer's key for Linux USB adb? (yes/no)")" yes F50_ANS_ADB
+    case $ab in
+        yes)
+            adb_key_file=${ANDROID_USER_HOME:-$HOME/.android}/adbkey.pub
+            ADB_KEY=$(adb_pubkey "$adb_key_file") ||
+                die "$(t 'no adb key of this computer to authorise ({1})' "$adb_key_file")"
+            ADB=1 ;;
+        no) ;;
+        *) die "$(t 'invalid choice')" ;;
+    esac
 fi
 # The password. An update keeps the accounts and passwords of the system it replaces when the user says so and shows
 # that they know the current one (checked on the device by android-pwcheck.sh, with the hash's own method: MD5- or
@@ -839,7 +844,14 @@ say "$(t 'Ready to install')"
 echo "  $(t 'source:         {1}' "$(t 'local build')")"
 echo "  $(t 'systems:        {1} (boots: {2})' "$OSES" "$BOOT_OS")"
 echo "  $(t 'kernel:         {1}' "$KERNEL")"
-echo "  $(t 'adb to Linux:   {1}' "$([ "$ADB" = 1 ] && t 'on, only for the adb key of this computer' || t 'on, for every computer: a root shell without a password (on the device: f50-usb adb auth keys, or f50-usb adb off)')")"
+if [ "$UPDATE" = 1 ]; then
+    adb_summary=$(t 'keep the existing ADB settings')
+elif [ "$ADB" = 1 ]; then
+    adb_summary=$(t 'on, only for the adb key of this computer')
+else
+    adb_summary=$(t 'keys only, no key authorised yet')
+fi
+echo "  $(t 'adb to Linux:   {1}' "$adb_summary")"
 echo "  $(t 'default boot:   {1}' "$([ $DEFAULT_LINUX = 1 ] && t 'Linux (Android after {1} failed boots in a row)' "$BOOT_ATTEMPTS" || t 'Android, Linux on demand')")"
 echo "  $(t 'filesystem:     {1}' "$([ $FORMAT = 0 ] && t 'keep existing' || { [ $SD_MODE = 1 ] && t 'CREATE new ext4 (erases the SD card)' || t 'CREATE new ext4 (erases the Linux region)'; })")"
 [ $UPDATE = 1 ] && echo "  $(t 'update:         everything you added to the chosen systems or changed in them is kept (/etc/f50/update-report)')"
@@ -886,9 +898,9 @@ sh "$TOP/installer/lib/install-magisk-module.sh" || echo "  $(t '(skipped; the i
 
 step done 100
 say "$(t 'Done. Rebooting into {1}' "$BOOT_OS")"
-IP=192.168.77.1
+IP=192.168.0.1
 progress done result ok boot_os "$BOOT_OS" systems "$OSES" ip "$IP" kernel "$KERNEL"
-echo "  $(t 'USB network: {1}   SSH: {2}' $IP "root@$IP, LuCI http://$IP")"
+echo "  $(t 'USB network: {1}   SSH: {2}' $IP "root@$IP, http://$IP/")"
 echo "  $(t 'back to Android: f50-next-boot android')"
 echo "  $(t 'back to Linux from Android (with Magisk): su -c f50-linux')"
 echo "  $(t 'News and new releases are on the Telegram channel of the project, you can follow it: {1}' https://t.me/f50project)"

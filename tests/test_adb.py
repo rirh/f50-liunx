@@ -1,6 +1,6 @@
 """adb over USB to Linux: the adbd build (device-tools/adbd), the gadget side (f50-adbd, against a fake configfs gadget
 whose UDC is a plain file) and its switch, its two ways of letting computers in and its keys (f50-usb adb), the
-kernel option and the images. On by default and open to every computer (FINDINGS 70); what a device was set to
+kernel option and the images. On by default for authorised keys; what a device was set to
 before that stays."""
 import os
 import re
@@ -263,10 +263,10 @@ class Gadget(ShellTest):
             self.assertTrue(os.path.islink(self.g / 'os_desc/c.1'))
             self.assertFalse((self.g / 'functions/ffs.adb').exists())
             self.assertIn(f'umount {self.ffs}', self.calls())
-            # nothing was ever set on this device: on, and open to every computer
-            self.assertEqual(['start-open', 'stop'], (self.tmp / 'adbd.log').read_text().split())
+            # nothing was ever set on this device: on, with authorised keys required
+            self.assertEqual(['start-keys', 'stop'], (self.tmp / 'adbd.log').read_text().split())
             self.assertFalse(self.conf.exists())
-            self.assertIn('auth open: every computer on the USB cable gets a root shell', out)
+            self.assertIn('auth keys: only the authorised keys get in', out)
             (self.tmp / 'adbd.log').unlink()
             (self.tmp / 'calls').unlink()
 
@@ -427,7 +427,7 @@ class Gadget(ShellTest):
             r = self.script(shell, BIN / 'f50-adbd', 'status', **self.envs)
             self.assertEqual(0, r.returncode, r.stderr)
             self.assertIn('adb: on', r.stdout)
-            self.assertIn('auth: open (every computer on the USB cable gets a root shell, no key asked)', r.stdout)
+            self.assertIn('auth: keys (only the authorised keys get in)', r.stdout)
             self.assertIn('gadget: without adb', r.stdout)
             self.conf.write_text('off\n')
             self.auth.write_text('keys\n')
@@ -445,8 +445,8 @@ class Gadget(ShellTest):
     def test_who_gets_in(self):
         # (/etc/f50/adb, /etc/f50/adb_auth, a key authorised) -> auth, state
         cases = [
-            (None, None, False, 'open', 'open'),      # never set: a new installation, or an update of one
-            ('off', None, False, 'open', 'off'),      # turned off by somebody: stays off
+            (None, None, False, 'keys', 'keys'),      # never set: a new installation, or an update of one
+            ('off', None, False, 'keys', 'off'),      # turned off by somebody: stays off
             ('on', None, False, 'keys', 'keys'),      # turned on under v2026.10.20-23, when on meant keys only
             ('off', None, True, 'keys', 'off'),       # a key authorised then: keys when it is turned on again
             (None, None, True, 'keys', 'keys'),
@@ -472,7 +472,7 @@ class Gadget(ShellTest):
             self.assertEqual('keys', self.mode(shell))
 
     def test_open_only_from_a_state_that_is_whole(self):
-        """No state at all is open (the decision). A state that is there and damaged never is."""
+        """Only trusted, explicit open mode permits unrecognised computers."""
         def reset():
             for f in (self.conf, self.auth, self.keys):
                 if f.is_symlink() or f.exists():
@@ -489,7 +489,7 @@ class Gadget(ShellTest):
                     self.assertIn(why, r.stdout)
 
         reset()
-        check('open', 'open')
+        check('keys', 'keys')
         # adb_auth cut to nothing (a power cut), or holding half a word
         self.auth.write_bytes(b'')
         check('keys', 'keys', 'empty, unreadable or says neither open nor keys')
@@ -617,15 +617,13 @@ class UsbAdb(ShellTest):
             r = self.usb(shell, 'on')
             self.assertEqual(0, r.returncode, r.stderr)
             self.assertEqual('on\n', self.conf.read_text())
-            # open, and said so: what it means and the two commands that close it
-            self.assertEqual('open\n', self.auth.read_text())
-            self.assertIn('every computer plugged into the USB port gets a root shell without a password', r.stdout)
-            self.assertIn('sudo f50-usb adb auth keys', r.stdout)
-            self.assertIn('sudo f50-usb adb off', r.stdout)
+            self.assertEqual('keys\n', self.auth.read_text())
+            self.assertIn('adb takes authorised keys only', r.stdout)
+            self.assertIn('no key is authorised yet', r.stdout)
             r = self.usb(shell, 'off')
             self.assertEqual(0, r.returncode, r.stderr)
             self.assertEqual('off\n', self.conf.read_text())
-            self.assertEqual('open\n', self.auth.read_text())
+            self.assertEqual('keys\n', self.auth.read_text())
             self.assertEqual(['restart', 'stop'], self.svc_log())
 
     def test_a_device_set_up_for_keys_stays_so(self):
@@ -653,7 +651,7 @@ class UsbAdb(ShellTest):
     def test_auth(self):
         for shell in self.each_shell():
             self.clear()
-            self.assertEqual('open', self.usb(shell, 'auth').stdout.strip())       # the default, shown to anyone
+            self.assertEqual('keys', self.usb(shell, 'auth').stdout.strip())       # the default, shown to anyone
             self.assertFalse(self.auth.exists())
             r = self.usb(shell, 'auth', 'keys')
             self.assertEqual(0, r.returncode, r.stderr)
@@ -709,6 +707,7 @@ class UsbAdb(ShellTest):
         pub.write_text(f'{KEY} me@my-mac.local')
         for shell in self.each_shell():
             self.clear()
+            self.auth.write_text('open\n')
             r = self.usb(shell, 'key', pub)
             self.assertEqual(0, r.returncode, r.stderr)
             self.assertEqual('open\n', self.auth.read_text())
@@ -725,7 +724,7 @@ class UsbAdb(ShellTest):
             r = self.script(shell, BIN / 'f50-usb', F50_ADB_CONF=self.conf, F50_ADB_AUTH_CONF=self.auth,
                             F50_ADB_KEYS=self.keys, F50_ADB_ROOT_KEYS=self.tmp / 'root_adb_keys',
                             F50_GADGET=self.tmp / 'nogadget', F50_ADB_OWNER=os.getuid())
-            self.assertIn('adb: on\nauth: open (every computer', r.stdout)
+            self.assertIn('adb: on\nauth: keys (only the authorised keys', r.stdout)
             self.assertIn('only the U30 Air can be a USB host', r.stderr)      # the rest is the U30 Air's port role
 
     def test_on_refused_where_it_cannot_run(self):

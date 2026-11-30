@@ -7,8 +7,8 @@
 # Uses: say(), die(), ask(), and t() from installer/lib/i18n.sh (loaded here when the caller has not)
 command -v t >/dev/null 2>&1 || . "$TOP/installer/lib/i18n.sh"
 
-# the USB network of the F50: 192.168.77.1 (F50_IP: another address)
-F50_IPS=${F50_IP:-192.168.77.1}
+# The F50's current and legacy USB addresses (F50_IP overrides discovery).
+F50_IPS=${F50_IP:-192.168.0.1 192.168.77.1}
 # the serial numbers of a device in Linux, as an awk pattern
 LINUX_SERIAL_RE='^F50LINUX'
 # on the device in Linux: boot Android next
@@ -75,8 +75,7 @@ linux_mode_to_android() {
     fi
     # -t: sudo needs a terminal to ask for the device password, and everything runs in one sudo call so it is
     # asked only once. reboot cuts the connection, so ssh's exit status says nothing: watch the port instead.
-    # Only where the address can be no other device: with two boards in Linux on adb, 192.168.77.1 or .78.1 may
-    # well be the other one.
+    # With two boards in Linux on adb, an address found by probing may be the other board's.
     # F50_IP, given by the user, is the one exception.
     # The same when the board ANDROID_SERIAL named is not on adb at all but another one in Linux is.
     _lm_ssh_ok=1

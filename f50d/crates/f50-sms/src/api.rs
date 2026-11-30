@@ -37,11 +37,7 @@ const ID_RE: &str = "[1-9][0-9]{0,8}";
 const PAGE_NUMBER: Field = Field::opt("page", Rule::Int { min: 1, max: 100_000 });
 const PAGE_SIZE: Field = Field::opt("per_page", Rule::Int { min: 1, max: 100 });
 const PAGINATION: &[Field] = &[PAGE_NUMBER, PAGE_SIZE];
-const LIST: &[Field] = &[
-    PAGE_NUMBER,
-    PAGE_SIZE,
-    Field::opt("peer", Rule::Text { max_bytes: 64, max_chars: 32 }),
-];
+const LIST: &[Field] = &[PAGE_NUMBER, PAGE_SIZE, Field::opt("peer", Rule::Text { max_bytes: 64, max_chars: 32 })];
 const ID: &[Field] = &[Field::req("id", Rule::WordNum { re: ID_RE, max: 9 })];
 const SEND: &[Field] = &[
     Field::req("number", Rule::Word { re: r"\+?[0-9]{1,20}", max: 21 }),

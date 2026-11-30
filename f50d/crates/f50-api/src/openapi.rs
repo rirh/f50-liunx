@@ -172,7 +172,11 @@ pub fn generate(describe: &Value, samples: &BTreeMap<String, Value>, version: &s
     }
     for (object, operation, topics) in [
         (crate::live::OBJECT, "live.subscribe", "Publishes every topic while subscribed."),
-        (crate::live::TOPICS_OBJECT, "live.topics.subscribe", "Publishes topics named by current `f50.live.topics want` leases."),
+        (
+            crate::live::TOPICS_OBJECT,
+            "live.topics.subscribe",
+            "Publishes topics named by current `f50.live.topics want` leases.",
+        ),
     ] {
         paths.insert(
             format!("/ubus/subscribe/{object}"),
@@ -209,7 +213,7 @@ pub fn generate(describe: &Value, samples: &BTreeMap<String, Value>, version: &s
                 **Generated** from the method table (`f50d openapi`): request schemas are the validation rules \
                 themselves; response `data` schemas are inferred from replies sampled on a device (shape only).",
         },
-        "servers": [{ "url": "http://192.168.77.1", "description": "The device (uhttpd)" }],
+        "servers": [{ "url": "http://192.168.0.1", "description": "The device (uhttpd)" }],
         "security": [{ "rpcdSession": [] }],
         "tags": tags,
         "paths": paths,

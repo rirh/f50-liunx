@@ -26,9 +26,8 @@
 #                         for an Ethernet card's). Goes with every mode; Windows and macOS name it as they always do.
 #   f50-usb adb on|off  adb over USB to this Linux (F50 and U30 Air): adbd in the USB gadget (f50-adbd). On by
 #                         default; "off" stays off across reboots and updates (/etc/f50/adb).
-#   f50-usb adb auth open|keys   whom adb lets in (/etc/f50/adb_auth). open, the default: every computer, no key
-#                         asked - anyone who can plug a cable into the device gets a root shell without a password,
-#                         whatever passwords are set. keys: only the computers whose key is authorised:
+#   f50-usb adb auth open|keys   whom adb lets in (/etc/f50/adb_auth). keys is the default and accepts authorised
+#                         computers. open gives any computer on the USB cable a root shell without a password.
 #   f50-usb adb key FILE   authorise a computer's ~/.android/adbkey.pub (/etc/f50/adb_keys); "-": from stdin
 #   f50-usb adb keys|status   the authorised keys; whether adb runs and whom it lets in
 # Without USB-C power delivery (off, the default) nothing in the kernel sees what is plugged in: the role is chosen here. The 5 V come from
@@ -118,9 +117,7 @@ pd_load() {  # the module with enable=1 (reloaded when it is there without), and
 ADB_CONF=${F50_ADB_CONF:-/etc/f50/adb}
 ADB_AUTH=${F50_ADB_AUTH_CONF:-/etc/f50/adb_auth}
 ADB_KEYS=${F50_ADB_KEYS:-/etc/f50/adb_keys}
-# Write down whom adb lets in now, where nothing says so yet. Before "on", "off" or a key is written: without
-# adb_auth, "on" and a key read as a device set up when adb was keys only (f50-adbd, auth_mode) - adding a key to
-# a device in open mode would close it to every other computer, and "off" would forget that it was such a device.
+# Record the default authentication mode before changing whether adb is on or adding a key.
 adb_auth_keep() {
     [ -e "$ADB_AUTH" ] || [ -L "$ADB_AUTH" ] && return 0   # (one that cannot be read is keys already: f50-adbd)
     _m=$(f50-adbd auth) || return 1

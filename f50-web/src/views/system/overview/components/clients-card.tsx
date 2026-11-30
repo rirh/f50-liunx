@@ -19,41 +19,30 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useLiveTopic } from "@/hooks/use-live";
 import { t } from "@/i18n";
 import { formatBytes, formatDuration } from "@/lib/format";
 import { type TableColumn, columnHelper } from "@/lib/table";
 import type { WifiStation } from "@/views/network/wifi/types";
 import { useQuery } from "@tanstack/react-query";
-import { RefreshCwIcon, SearchIcon } from "lucide-react";
+import { EyeIcon, PencilIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import { getClients, systemKeys } from "../api";
 import type { Clients, ConnectedClient, Lease } from "../types";
+import { clientDuration, totalClientTraffic } from "../utils";
+import { ClientDetailsDialog } from "./client-details-dialog";
 import { ClientLimitDialog } from "./client-limit-dialog";
 
 const st = columnHelper<ConnectedClient>();
-const compactColumns: TableColumn<ConnectedClient>[] = [
-  st.accessor((r) => r.host || r.mac, {
-    id: "device",
-    header: () => t("system.overview.clients.col.name"),
-    cell: (c) => {
-      const client = c.row.original;
-      return (
-        <div className="space-y-0.5 whitespace-normal">
-          <div className="break-all font-medium">{c.getValue()}</div>
-          <div className="text-xs text-muted-foreground tabular-nums">
-            {[
-              t(`system.overview.clients.connection.${client.connection}`),
-              client.ip,
-              client.host ? client.mac : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </div>
-        </div>
-      );
-    },
-  }),
-];
+const ipColumn = st.accessor((client) => client.ip ?? "", {
+  id: "ip",
+  header: () => t("system.overview.clients.col.ip"),
+  cell: (c) => <span className="tabular-nums">{c.getValue() || "—"}</span>,
+});
 
 const stationColumns: TableColumn<ConnectedClient>[] = [
   st.accessor((r) => r.host ?? "", {
@@ -68,11 +57,7 @@ const stationColumns: TableColumn<ConnectedClient>[] = [
       </div>
     ),
   }),
-  st.accessor((r) => r.ip ?? "", {
-    id: "ip",
-    header: () => t("system.overview.clients.col.ip"),
-    cell: (c) => <span className="tabular-nums">{c.getValue() || "—"}</span>,
-  }),
+  ipColumn,
   st.accessor("mac", {
     header: "MAC",
     cell: (c) => <span className="tabular-nums">{c.getValue()}</span>,
@@ -96,10 +81,33 @@ const stationColumns: TableColumn<ConnectedClient>[] = [
   }),
   st.accessor("conn_min", {
     header: () => t("system.overview.clients.col.connected"),
-    cell: (c) =>
-      c.getValue() == null ? "—" : formatDuration((c.getValue() ?? 0) * 60),
+    cell: (c) => clientDuration(c.getValue()),
   }),
 ];
+
+const trafficColumn = st.accessor(totalClientTraffic, {
+  id: "traffic",
+  header: () => t("system.overview.clients.traffic.title"),
+  sortUndefined: "last",
+  cell: (c) => {
+    const traffic = c.row.original.traffic;
+    if (!traffic) return "—";
+    return (
+      <div className="flex flex-col gap-0.5 tabular-nums">
+        <span className="font-medium">{formatBytes(c.getValue())}</span>
+        <span className="text-xs text-muted-foreground">
+          {t("system.overview.clients.traffic.upload", {
+            size: formatBytes(traffic.upload_bytes),
+          })}
+          {" · "}
+          {t("system.overview.clients.traffic.download", {
+            size: formatBytes(traffic.download_bytes),
+          })}
+        </span>
+      </div>
+    );
+  },
+});
 
 const ls = columnHelper<Lease>();
 const leaseColumns: TableColumn<Lease>[] = [
@@ -141,10 +149,113 @@ export function ClientsCard({
     refetchInterval: 15_000,
   });
   const [filter, setFilter] = useState("");
-  const [editing, setEditing] = useState<ConnectedClient | null>(null);
+  const [dialog, setDialog] = useState<{
+    kind: "details" | "edit";
+    client: ConnectedClient;
+  } | null>(null);
   const limits = query.data?.limits;
-  const columns = useMemo(() => {
-    const base = compact ? compactColumns : stationColumns;
+  const columns = useMemo<TableColumn<ConnectedClient>[]>(() => {
+    if (compact) {
+      return [
+        st.accessor((client) => client.host || client.mac, {
+          id: "device",
+          header: () => t("system.overview.clients.col.name"),
+          cell: (c) => {
+            const client = c.row.original;
+            const name = c.getValue();
+            return (
+              <Button
+                type="button"
+                variant="link"
+                size="xs"
+                className="max-w-24 justify-start px-0 font-semibold @xs:max-w-32 @sm:max-w-40"
+                aria-label={`${t("common.action.edit")} ${name}`}
+                aria-haspopup="dialog"
+                disabled={!limits}
+                onClick={() => setDialog({ kind: "edit", client })}
+              >
+                <span className="min-w-0 truncate">{name}</span>
+              </Button>
+            );
+          },
+        }),
+        ipColumn,
+        st.accessor("conn_min", {
+          header: () => t("system.overview.clients.col.connected"),
+          cell: (c) => {
+            const minutes = c.getValue();
+            if (minutes == null) return "—";
+            return (
+              <Badge
+                variant="outline"
+                className="bg-emerald-500/12 text-emerald-800 tabular-nums dark:text-emerald-300"
+              >
+                {clientDuration(minutes)}
+              </Badge>
+            );
+          },
+        }),
+        st.accessor(totalClientTraffic, {
+          id: "traffic",
+          header: () => t("system.overview.clients.traffic.title"),
+          sortUndefined: "last",
+          cell: (c) => {
+            const total = c.getValue();
+            if (total == null) return "—";
+            return (
+              <Badge variant="outline" className="bg-primary/12 tabular-nums">
+                {formatBytes(total)}
+              </Badge>
+            );
+          },
+        }),
+        st.display({
+          id: "actions",
+          header: () => t("network.shared.actions"),
+          cell: ({ row: { original: client } }) => {
+            const name = client.host || client.mac;
+            const details = t("system.overview.clients.details.open");
+            const edit = t("common.action.edit");
+            return (
+              <div className="flex items-center gap-1">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`${details} ${name}`}
+                      aria-haspopup="dialog"
+                      onClick={() => setDialog({ kind: "details", client })}
+                    >
+                      <EyeIcon aria-hidden />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{details}</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-xs"
+                      aria-label={`${edit} ${name}`}
+                      aria-haspopup="dialog"
+                      disabled={!limits}
+                      onClick={() => setDialog({ kind: "edit", client })}
+                    >
+                      <PencilIcon aria-hidden />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{edit}</TooltipContent>
+                </Tooltip>
+              </div>
+            );
+          },
+        }),
+      ];
+    }
+    const base = [...stationColumns, trafficColumn];
     if (!limits) return base;
     return [
       ...base,
@@ -180,7 +291,7 @@ export function ClientsCard({
               <Button
                 size="xs"
                 variant="outline"
-                onClick={() => setEditing(client)}
+                onClick={() => setDialog({ kind: "edit", client })}
               >
                 {t("common.action.edit")}
               </Button>
@@ -220,8 +331,17 @@ export function ClientsCard({
             </AlertDescription>
           </Alert>
         )}
+        {data?.traffic === null && (
+          <p className="text-xs text-muted-foreground">
+            {t("system.overview.clients.traffic.unavailable")}
+          </p>
+        )}
         <DataTable
-          data={[...devices.values()]}
+          compact={compact}
+          data={[...devices.values()].map((client) => ({
+            ...client,
+            traffic: data?.traffic?.[client.mac],
+          }))}
           columns={columns}
           getRowId={(r) => r.mac}
           filter={filter}
@@ -233,7 +353,10 @@ export function ClientsCard({
   // the list refreshes itself every 15 s; a manual refresh only while the page is not live
   const live = useLiveTopic("system");
   return (
-    <Card size={compact ? "sm" : "default"}>
+    <Card
+      size={compact ? "sm" : "default"}
+      className={compact ? "@container" : undefined}
+    >
       <CardHeader>
         <CardTitle>{t("system.overview.clients.title")}</CardTitle>
         {!compact && (
@@ -307,11 +430,17 @@ export function ClientsCard({
             }
           </QueryState>
         )}
-        {editing && (
+        {dialog?.kind === "details" && (
+          <ClientDetailsDialog
+            client={dialog.client}
+            onClose={() => setDialog(null)}
+          />
+        )}
+        {dialog?.kind === "edit" && (
           <ClientLimitDialog
-            client={editing}
-            limit={limits?.[editing.mac]}
-            onClose={() => setEditing(null)}
+            client={dialog.client}
+            limit={limits?.[dialog.client.mac]}
+            onClose={() => setDialog(null)}
             onSaved={() => void query.refetch()}
           />
         )}

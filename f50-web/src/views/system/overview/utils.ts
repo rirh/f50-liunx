@@ -1,5 +1,17 @@
 import { t } from "@/i18n";
-import type { CpuTimes, Disk, Memory } from "./types";
+import { formatDuration } from "@/lib/format";
+import type { ConnectedClient, CpuTimes, Disk, Memory } from "./types";
+
+export function clientDuration(minutes: ConnectedClient["conn_min"]): string {
+  if (minutes == null) return "—";
+  if (minutes === 0) return t("system.overview.clients.duration.underMinute");
+  if (minutes < 60)
+    return t("system.overview.clients.duration.minutes", { minutes });
+  return formatDuration(minutes * 60);
+}
+
+export const totalClientTraffic = ({ traffic }: ConnectedClient) =>
+  traffic && traffic.upload_bytes + traffic.download_bytes;
 
 /** The busy share between two cumulative readings, 0-100. */
 export function cpuPercent(

@@ -55,7 +55,7 @@ class Device(ShellTest):
                    F50_ADBD_BIN=shutil.which('true'), F50_MODULES_BUILTIN=self.tmp / 'builtin')
         (self.tmp / 'builtin').write_text('kernel/drivers/usb/gadget/function/usb_f_fs.ko\n')
         want = {'f50': 1, 'device': 'u30air', 'system': 'ubuntu', 'version_id': '24.04',
-                'release': 'v2026.10.23', 'kernel': '7.2.10', 'root': True, 'adb': 'open'}
+                'release': 'v2026.10.23', 'kernel': '7.2.10', 'root': True, 'adb': 'keys'}
         for shell in self.each_shell():
             out = self.script(shell, BIN / 'f50-device', '--json', **env)
             self.assertEqual('', out.stderr)
@@ -64,13 +64,13 @@ class Device(ShellTest):
             # the order of the fields is not part of the contract, their names and kinds are
             self.assertEqual(list(want), list(json.loads(out.stdout)))
         # adb as the device has it set; not root; the copy kept by an update (ubuntu.old) is still "ubuntu"
-        (r / 'etc/f50/adb_auth').write_text('keys\n')
+        (r / 'etc/f50/adb_auth').write_text('open\n')
         (disk / 'ubuntu').unlink()
         (disk / 'ubuntu.old').symlink_to(r)
         self.stub('id', 'echo 1000')
         for shell in self.each_shell():
             got = json.loads(self.script(shell, BIN / 'f50-device', '--json', **env).stdout)
-            self.assertEqual(('keys', False, 'ubuntu'), (got['adb'], got['root'], got['system']))
+            self.assertEqual(('open', False, 'ubuntu'), (got['adb'], got['root'], got['system']))
         (r / 'etc/f50/adb').write_text('off\n')
         for shell in self.each_shell():
             got = json.loads(self.script(shell, BIN / 'f50-device', '--json', **env).stdout)
@@ -100,7 +100,7 @@ class Device(ShellTest):
             self.assertEqual(('openwrt', 'unknown'), (got['system'], got['release']))
 
     def test_lan_ip(self):
-        for device, want in (('f50', '192.168.77.1'), ('u30air', '192.168.78.1'), ('', '192.168.77.1')):
+        for device, want in (('f50', '192.168.0.1'), ('u30air', '192.168.78.1'), ('', '192.168.0.1')):
             r = self.root(device)
             for shell in self.each_shell():
                 out = self.script(shell, BIN / 'f50-lan-ip', F50_SYSROOT=r, F50_BIN=BIN).stdout.strip()
@@ -747,7 +747,7 @@ class NextBoot(ShellTest):
         (self.run_dir / 'misc-dev').write_text(str(self.tmp / 'no-such-dir' / 'misc'))   # every write fails
         r = self.nb('android')
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('writing misc failed', r.stderr)
+        self.assertIn('writing or flushing misc failed', r.stderr)
         self.assertEqual(conf.read_text(), 'linux\n')
         # no Android block at all: nothing written either
         (self.run_dir / 'misc-dev').write_text(str(self.misc))

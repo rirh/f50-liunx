@@ -10047,7 +10047,7 @@
     },
     "/f50.system/clients": {
       "post": {
-        "description": "The hotspot's clients and the DHCP leases.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.system` `clients`.",
+        "description": "Connected devices, DHCP leases, per-device traffic totals and limits.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.system` `clients`.",
         "operationId": "system.clients",
         "responses": {
           "200": {
@@ -10081,7 +10081,7 @@
             "description": "f50d's envelope: `ok` with `data`, or `ok: false` with a code (always HTTP 200; ubus itself only fails for a session or a missing object, as JSON-RPC errors)."
           }
         },
-        "summary": "The hotspot's clients and the DHCP leases",
+        "summary": "Connected devices, DHCP leases, per-device traffic totals and limits",
         "tags": [
           "f50.system"
         ],
@@ -12692,7 +12692,7 @@
   "servers": [
     {
       "description": "The device (uhttpd)",
-      "url": "http://192.168.77.1"
+      "url": "http://192.168.0.1"
     }
   ],
   "tags": [

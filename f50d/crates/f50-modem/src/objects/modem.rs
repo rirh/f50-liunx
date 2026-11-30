@@ -58,7 +58,8 @@ fn identity(inner: &Inner) -> Value {
         let current = st.shown.as_ref().filter(|_| slot == inner.slot).and_then(|id| id.imei.clone());
         current.or_else(|| ident::load_cache(inner.paths(), slot)?.imei)
     });
-    let original_imeis = [Slot::One, Slot::Two].map(|slot| ident::load_original_imei(inner.paths(), slot).ok().flatten());
+    let original_imeis =
+        [Slot::One, Slot::Two].map(|slot| ident::load_original_imei(inner.paths(), slot).ok().flatten());
     json!({
         "slot": inner.slot.number(),
         "ident": st.shown,
@@ -120,7 +121,9 @@ fn set_imei(inner: &Arc<Inner>, p: &Params) -> Result<Value> {
 
         // Invalidate the old observation before writing, including if the modem reboots or the write times out.
         let path = ident::cache_path(me.paths(), me.slot);
-        if let Err(e) = std::fs::remove_file(&path) && e.kind() != ErrorKind::NotFound {
+        if let Err(e) = std::fs::remove_file(&path)
+            && e.kind() != ErrorKind::NotFound
+        {
             return Err(Error::io(path.display(), &e));
         }
         // Commit the original's directory entry (including a previous rename) and the cache removal before the write.

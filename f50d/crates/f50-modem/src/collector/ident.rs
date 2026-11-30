@@ -10,9 +10,9 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 use f50_at::Reply;
-use f50_core::{Error, Result};
 use f50_core::fsx;
 use f50_core::paths::Paths;
+use f50_core::{Error, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -115,9 +115,7 @@ pub(crate) fn modem_imei(reply: &Reply) -> Option<String> {
     if !reply.is_ok() {
         return None;
     }
-    ident_token(&reply.lines, &IMEI_RE)
-        .map(|v| v[..15].to_owned())
-        .filter(|v| v != "000000000000000")
+    ident_token(&reply.lines, &IMEI_RE).map(|v| v[..15].to_owned()).filter(|v| v != "000000000000000")
 }
 
 pub fn save_cache(paths: &Paths, slot: Slot, id: &Identity) {

@@ -32,9 +32,11 @@ fn open(cols: u16, rows: u16) -> io::Result<(OwnedFd, OwnedFd)> {
     let mut master: RawFd = -1;
     let mut slave: RawFd = -1;
     let mut ws = winsize(cols, rows);
+    // libc declares this input mutable on macOS and const on Linux.
+    let size = &raw mut ws;
     // SAFETY: openpty(3) writes two descriptors into the integers it is given; the name buffer and termios are null
     // (not wanted), and `ws` is a valid winsize that outlives the call.
-    cvt(unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &mut ws) })?;
+    cvt(unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), size) })?;
     // SAFETY: openpty succeeded, so both are open descriptors that nothing else owns.
     let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
     for fd in [&master, &slave] {

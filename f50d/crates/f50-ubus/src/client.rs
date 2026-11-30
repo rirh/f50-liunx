@@ -23,6 +23,10 @@ pub(crate) struct ClientInner {
 }
 
 impl ClientInner {
+    pub(crate) fn lazy(socket: &Path) -> ClientInner {
+        ClientInner { socket: socket.to_owned(), conn: tokio::sync::Mutex::new(None) }
+    }
+
     pub(crate) async fn connect(socket: &Path) -> Result<ClientInner, UbusError> {
         let conn = Conn::connect(socket).await?;
         Ok(ClientInner { socket: socket.to_owned(), conn: tokio::sync::Mutex::new(Some(Arc::new(conn))) })

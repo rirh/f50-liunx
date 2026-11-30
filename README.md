@@ -25,16 +25,16 @@
 
 - **原生 OpenWrt**：完整的 OpenWrt 25.12，`apk` 装包、LuCI 协议、WireGuard、SQM 都能用
 - **一个守护进程管全部**：`f50d` 以 ubus 对象 `f50.*` 提供基带、数据、短信、网络和系统功能，网页和命令行用的是同一套接口
-- **双系统**：Android 和 OpenWrt 各占一个槽位，命令或按钮切换；Linux 连续两次启动失败自动回到 Android
+- **双系统**：Android 和 OpenWrt 各占一个启动槽位，命令或按钮切换；Linux 默认连续五次启动失败后自动回到 Android
 - **透明代理**：内置 Xray 引擎和分流规则，局域网设备和本机流量都能接管
 
 ## 功能
 
-网页控制台在 `http://192.168.77.1/`，用 OpenWrt 的 root 账户登录。
+网页控制台默认在 `http://192.168.0.1/`，用 OpenWrt 的 root 账户登录。
 
 | 分区         | 内容                                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **仪表盘**   | 运营商、网络制式、实时网速、本期流量、信号，以及 CPU、内存、存储、温度；常用开关一页完成                                                                                             |
+| **仪表盘**   | 运营商、网络制式、实时网速、本期流量、信号、按设备自动统计的流量，以及 CPU、内存、存储和温度                                                                                         |
 | **移动网络** | 信号与小区（服务小区、邻区、载波聚合）、移动数据与 APN、流量统计与限额、SIM 卡、网络锁定（锁频 / 锁小区）                                                                            |
 | **短信**     | 收发与会话                                                                                                                                                                           |
 | **连接**     | Wi-Fi 热点、Wi-Fi 上网（连接其他 Wi-Fi 作为上行）、局域网与 DHCP、USB 网络                                                                                                           |
@@ -44,6 +44,8 @@
 
 页面数据通过 `f50.live.topics` 实时推送（标题栏显示「实时」），旧固件可用 `f50.live`。推送不可用时自动改为定时刷新。
 
+每设备流量由 `f50d` 自动统计并定期保存。统计需要经过防火墙的桥接钩子，因此固件会关闭可绕过这些钩子的软件转发加速。
+
 ## 快速开始
 
 ```sh
@@ -52,7 +54,7 @@ make kernel     # 构建内核（只需一次）
 make install    # 构建 f50d 和网页，开启 ADB，刷入 OpenWrt
 ```
 
-装好后用 USB 连接电脑，打开 `http://192.168.77.1/`。详细步骤见下文。
+装好后用 USB 连接电脑，打开 `http://192.168.0.1/`。详细步骤见下文。
 
 ## 目录
 
@@ -65,7 +67,7 @@ make install    # 构建 f50d 和网页，开启 ADB，刷入 OpenWrt
 | `uninstall.sh`                      | 卸载 Linux，恢复原厂 Android                                                                                                               |
 | `android/magisk/`                   | Android 里切回 Linux 用的 Magisk 模块                                                                                                      |
 | `systems/openwrt/`                  | OpenWrt 根文件系统（docker 构建，内含 f50d 和网页）                                                                                        |
-| `kernel/`                           | 5.4 厂商内核的构建，产物在 `out/`                                                                                                          |
+| `kernel/`                           | 厂商 5.4 内核构建与主线移植基线，产物在 `out/`                                                                                             |
 | `make/`                             | 全部 make 命令，`make` 查看说明                                                                                                            |
 
 ## 准备
@@ -102,10 +104,19 @@ f50d 和代理引擎，不再重复编译（单独运行 `./install.sh` 或 `sys
 记下设备序列号和固件版本：换了设备或固件（含 OTA）会自动丢弃旧缓存重新拉取。安装时回答不要 GPU，则 GPU 子集
 既不拉取、`cltest` 也不编译，镜像里也不打包。设置 `F50_REUSE_BUILD=1` 时，只在本地打包输入一致时复用此前用该选项生成的 rootfs。
 
-安装完成后设备重启进入 OpenWrt：电脑通过 USB 网络连到 `192.168.77.1`，打开 `http://192.168.77.1/` 登录。
+全新安装后设备重启进入 OpenWrt，电脑通过 USB 网络连接，打开 `http://192.168.0.1/` 登录。
+首次安装默认只授权安装电脑的 USB ADB 公钥。已有设备升级时保留用户明确设置的授权模式、密钥和启停状态。
+升级会保留已配置的 LAN 地址，可在「网络 → 局域网」修改。用 `make ssh DEVICE_IP=192.168.77.1` 可以连接仍使用旧地址的设备。
+原厂 Android 也使用 `192.168.0.1`。如果打开该地址仍进入 ZTE 原厂页面，请确认设备已启动 OpenWrt，并访问 OpenWrt 的实际 LAN 地址。
 
 > [!IMPORTANT]
 > 刷机前务必先运行 `make backup`。备份里有设备独有的分区，丢了无法从别处找回。
+
+### Linux 7.3.6 独立移植
+
+`make kernel-mainline` 直接下载 kernel.org 的 Linux 源码，校验固定的 SHA-256，并用 arm64 Docker 构建 `Image`、UMS9620 参考板 DTB 和 `.config`。产物在 `out/mainline/7.3.6/`，供板级调试使用。安装和正式 OTA 当前使用厂商 5.4。
+
+板级移植从 F50 的启动镜像、设备树和 5.4 厂商源码入手。先验证 LK 能传入正确的 F50 设备树和保留内存布局，并看到串口和 initramfs 日志。接着适配存储和 USB，最后验证基带 SIPC/SIPA 及 PCIe Wi-Fi。通过真机启动和 Android 回退演练后，再接回安装器。
 
 ## 在 Android 和 OpenWrt 之间切换
 
@@ -126,7 +137,10 @@ Android 下运行 `make openwrt` 时，电脑还需连接 F50 的 Wi-Fi。命令
 - **Android → OpenWrt**：Magisk → 模块 → F50 Linux switch → 操作；或在电脑上
   `adb shell su -c f50-linux`（`su -c "f50-linux status"` 只查看两个槽位）
 
-切换只改 misc 分区里的启动控制块，不动 Android 的系统和数据。Linux 连续两次启动失败会自动回到 Android。
+切换只写 misc 分区里的启动控制块。默认启动 Linux 时，连续五次启动未确认后会自动回到 Android，安装时可以设置为 1–6 次。
+启动确认要求 `f50.system status` 成功、管理 LAN 有地址和已就绪的网口，以及该地址能打开管理网页。Wi-Fi 和 USB 网络共用此 LAN，检查无需客户端已接入。SIM 和运营商注册状态可以在移动网络页面单独查看。
+
+如果本地管理面在启动检查期限内未就绪，`ubus call f50.boot get` 的启动报告会记录原因，下一次启动继续使用原来的试启动计数。
 
 看设备当前在哪个系统：`adb devices -l`，序列号以 `F50LINUX-` 开头是 OpenWrt，纯数字是 Android。
 
@@ -152,6 +166,14 @@ make reset-password   # 在 Android 里重置 OpenWrt 的 root 密码
 make collect-logs     # Linux 启动失败回到 Android 后，收集启动日志
 make backup-full      # 全分区备份
 ```
+
+## 发布和 OTA
+
+在干净的发布提交上执行 `make release`。命令按 UTC 生成 `vYYYY.MM.DD.N` 标签并推送到 `origin`，GitHub Actions 随后构建、签名并上传固件。本地的 `make release` 返回表示标签已推送，构建和发布结果在 GitHub Actions 查看。
+
+发布仓库需要配置 `ONE_NODE_TOKEN`，授予对 One Node App 和 Core 两个源码仓库的读取权限。`F50_RELEASE_KEY` 则是与镜像内 `release.pub` 配对的 usign 私钥。
+
+OpenWrt 上运行 `f50-update check` 查看本项目的 GitHub Release，运行 `f50-update apply` 更新。原先没有内置 `f50-update` 的设备需要先做一次源码升级。已有设备信任的发布公钥需要与 OTA 签名匹配，换钥时可以通过可信源码升级安装新公钥。
 
 ## 许可
 

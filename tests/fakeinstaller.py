@@ -164,7 +164,7 @@ def install(answers):
     step('switch', 96, 'Installing the on-device switch (Magisk module)')
     tick(2)
     step('done', 100, 'Done. Rebooting into ' + boot)
-    emit('done', result='ok', boot_os=boot, systems=' '.join(systems), ip='192.168.77.1', release=release, kernel=kernel)
+    emit('done', result='ok', boot_os=boot, systems=' '.join(systems), ip='192.168.0.1', release=release, kernel=kernel)
     return 0
 
 

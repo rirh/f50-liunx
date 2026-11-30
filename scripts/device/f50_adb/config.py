@@ -15,6 +15,7 @@ class Config:
     serial: Optional[str]
     adb_only: bool
     prepare_root: bool = False
+    for_switch: bool = False
 
     @property
     def endpoint(self):
@@ -35,6 +36,7 @@ def parse_args(argv=None):
     parser.add_argument('--serial', help='只操作指定的 USB ADB 序列号；默认只允许一台 USB 设备')
     parser.add_argument('--adb-only', action='store_true', help='只恢复并确认 USB ADB，不写入 Samba/root 配置')
     parser.add_argument('--prepare-root', action='store_true', help='供安装/维护流程使用：已连接时仍准备 root 通道')
+    parser.add_argument('--for-switch', action='store_true', help='为切换 OpenWrt 准备 USB ADB 和 root')
     parser.add_argument('--wireless', action='store_true',
                         help='兼容旧参数；默认流程已包含 TCP 5555 备用连接')
     args = parser.parse_args(argv)
@@ -44,4 +46,7 @@ def parse_args(argv=None):
         parser.error('--ip 必须是 IPv4 地址')
     if args.serial and ':' in args.serial:
         parser.error('--serial 应为 USB 序列号，不能是无线 ADB 地址')
-    return Config(args.ip, args.port, args.serial, args.adb_only, args.prepare_root)
+    if args.adb_only and args.for_switch:
+        parser.error('--adb-only 与 --for-switch 不能同时使用')
+    return Config(args.ip, args.port, args.serial, args.adb_only,
+                  prepare_root=args.prepare_root or args.for_switch, for_switch=args.for_switch)

@@ -48,7 +48,7 @@ export default {
         label: "硬件（S12）",
         description: "模块加载助手、Wi-Fi 法规与厂商驱动",
       },
-      post: { label: "收尾（S99）", description: "延时后把本次启动标记为成功" },
+      post: { label: "收尾（S99）", description: "本地管理面就绪后确认启动成功" },
       noClock: "时钟未同步",
       uptime: "开机后 {n} 秒",
       duration: "用时 {n} 秒",

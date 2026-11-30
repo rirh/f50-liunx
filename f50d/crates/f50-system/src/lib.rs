@@ -17,6 +17,7 @@
 mod admin;
 mod buttons;
 mod client_limits;
+mod client_traffic;
 mod config;
 mod cpu;
 mod dash;
@@ -31,12 +32,13 @@ mod shell;
 mod thermal;
 mod zram;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use f50_core::Result;
 use f50_core::rpc::Object;
 use f50_platform::Platform;
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{Mutex, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -60,6 +62,8 @@ struct Inner {
     buttons: broadcast::Sender<ButtonAction>,
     shell: shell::Shell,
     client_limits: client_limits::ClientLimits,
+    client_traffic: client_traffic::ClientTraffic,
+    wifi_connected_since: Mutex<BTreeMap<String, u64>>,
 }
 
 impl System {
@@ -80,6 +84,8 @@ impl System {
                 buttons: broadcast::Sender::new(8),
                 shell: shell::Shell::start(tracker, shutdown.clone()),
                 client_limits: client_limits::ClientLimits::new(&platform),
+                client_traffic: client_traffic::ClientTraffic::new(&platform),
+                wifi_connected_since: Mutex::default(),
                 cpu,
                 platform,
                 cfg,
@@ -89,6 +95,9 @@ impl System {
         let limits = sys.clone();
         let stop = shutdown.clone();
         tracker.spawn(async move { limits.inner.client_limits.run(stop).await });
+        let traffic = sys.clone();
+        let stop = shutdown.clone();
+        tracker.spawn(async move { traffic.inner.client_traffic.run(stop).await });
         if i.cfg.cpu_profile_at_start {
             i.cpu.apply_at_start();
         }

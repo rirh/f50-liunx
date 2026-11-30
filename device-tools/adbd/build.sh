@@ -6,7 +6,7 @@
 # the tarball's own build makes the host tools - and f50-adbd.patch:
 #   - USB (FunctionFS at /dev/usb-ffs/adb) on Linux, and nothing else: no TCP or vsock listener, ever
 #   - authentication by one switch, the environment variable f50-adbd starts it with: F50_ADB_AUTH=open accepts
-#     every computer (ro.adb.secure=0; the default of "f50-usb adb auth"), anything else is public-key
+#     every computer (ro.adb.secure=0), anything else is public-key
 #     authentication (ro.adb.secure=1): keys in /etc/f50/adb_keys and /root/.android/adb_keys, no Android
 #     framework socket that could approve one
 #   - the shell: the user's login shell, TMPDIR=/tmp, umask 022; no property monitor (Android's)

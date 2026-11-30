@@ -1,5 +1,4 @@
-"""The web console's pages at the site root (history routing): uci-defaults 93-f50-web points uhttpd's error_page at the
-console, f50d/openwrt/install.sh makes the front page a link to it, f50-web builds its files for /f50/ and routes at /."""
+"""The web console is installed at the site root, with an index.html fallback for history routes."""
 import os
 import re
 import unittest
@@ -13,8 +12,8 @@ class ErrorPage(ShellTest):
     def setUp(self):
         super().setUp()
         self.www = self.tmp / 'www'
-        (self.www / 'f50').mkdir(parents=True)
-        (self.www / 'f50' / 'index.html').write_text('<!doctype html>')
+        (self.www / 'assets' / 'f50-web').mkdir(parents=True)
+        (self.www / 'index.html').write_text('<!doctype html>')
         self.conf = self.tmp / 'uci-uhttpd'
         self.conf.write_text("uhttpd.main=uhttpd\nuhttpd.main.home='/www'\n")
         # uci: get a value from the file, set appends one (the last line of a key wins), commit is logged
@@ -28,7 +27,7 @@ class ErrorPage(ShellTest):
                          'esac')
 
     def run_defaults(self, shell):
-        r = self.sh(shell, SCRIPT.read_text().replace('"/www$page"', f'"{self.www}$page"'))
+        r = self.sh(shell, SCRIPT.read_text().replace('root=/www', f'root="{self.www}"'))
         self.assertEqual(0, r.returncode, r.stderr)
 
     def error_page(self):
@@ -40,7 +39,7 @@ class ErrorPage(ShellTest):
             self.conf.write_text("uhttpd.main=uhttpd\n")
             (self.tmp / 'commit.log').unlink(missing_ok=True)
             self.run_defaults(shell)
-            self.assertEqual('/f50/index.html', self.error_page())
+            self.assertEqual('/index.html', self.error_page())
             self.assertEqual('uhttpd\n', (self.tmp / 'commit.log').read_text())
             # the next image's first boot: already set, nothing committed
             self.run_defaults(shell)
@@ -55,10 +54,10 @@ class ErrorPage(ShellTest):
 
     def test_an_image_without_the_console_or_uhttpd(self):
         for shell in self.each_shell():
-            (self.www / 'f50' / 'index.html').unlink()
+            (self.www / 'index.html').unlink()
             self.run_defaults(shell)
             self.assertIsNone(self.error_page())
-            (self.www / 'f50' / 'index.html').write_text('<!doctype html>')
+            (self.www / 'index.html').write_text('<!doctype html>')
             self.conf.write_text('')
             self.run_defaults(shell)
             self.assertIsNone(self.error_page())
@@ -72,28 +71,28 @@ class ErrorPage(ShellTest):
 
 
 class Layout(unittest.TestCase):
-    def test_front_page_is_a_link_to_the_console(self):
+    def test_front_page_is_installed_in_the_web_root(self):
         install = (TOP / 'f50d' / 'openwrt' / 'install.sh').read_text()
-        self.assertIn('ln -s f50/index.html "$R/www/index.html"', install)
+        self.assertIn('cp -R "$WEB"/. "$R/www/"', install)
         self.assertNotIn('http-equiv="refresh"', install)
 
-    def test_files_under_f50_pages_at_the_root(self):
+    def test_files_and_pages_at_the_root(self):
         web = TOP / 'f50-web'
         vite = (web / 'vite.config.ts').read_text()
-        self.assertIn('base: command === "build" ? "/f50/" : "/"', vite)
+        self.assertIn('base: "/"', vite)
         main = (web / 'src' / 'main.tsx').read_text()
         self.assertIn('<BrowserRouter>', main)
         self.assertNotIn('HashRouter', main)
         self.assertNotRegex((web / 'src' / 'lib' / 'ubus.ts').read_text(), r'location\.hash')
         # the same error_page on a device updated over SSH (make deploy)
         deploy = (web / 'make' / 'deploy.mk').read_text()
-        self.assertIn('uhttpd.main.error_page=/f50/index.html', deploy)
-        self.assertIn('ln -sf f50/index.html /www/index.html', deploy)
+        self.assertIn('sh "$$stage/93-f50-web" restart', deploy)
+        self.assertIn('mv -f "$$stage/index.html" /www/index.html', deploy)
         # no route of the console may shadow what uhttpd serves itself
         routes = re.findall(r'<Route path="([^"]+)"', (web / 'src' / 'App.tsx').read_text())
         self.assertTrue(routes)
         for path in routes:
-            self.assertNotRegex(path.lstrip('/'), r'^(f50|ubus|cgi-bin|luci-static)(/|$)', path)
+            self.assertNotRegex(path.lstrip('/'), r'^(f50|ubus|cgi-bin|luci-static|assets|api-docs)(/|$)', path)
 
 
 if __name__ == '__main__':

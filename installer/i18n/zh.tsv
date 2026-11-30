@@ -4,6 +4,7 @@ could not read {1} from the device	无法从设备读取 {1}
 Checking host tools and device	正在检查电脑上的工具和设备
 {1} not found	未找到 {1}
 kernel outputs missing in {1} (run kernel/vendor/build-all.sh)	{1} 中缺少内核编译输出（请运行 kernel/vendor/build-all.sh）
+only the 5.4 vendor kernel is supported by the installer	安装器目前仅支持 5.4 厂商内核
 no root shell on the device: turn on USB debugging first (make adb, or http://192.168.0.1/index.html#usb_port), see README	设备上没有 root shell：请先开启 USB 调试（make adb，或 http://192.168.0.1/index.html#usb_port），见 README
 device: {1}	设备：{1}
 Not enough free space - this looks like the 32 GB variant	空闲空间不足——这似乎是 32 GB 版本
@@ -138,11 +139,12 @@ too little free eMMC space for Linux; the installer will offer the SD card inste
 The SD card ({1}) holds a Linux installation (f50sd), and the device always starts that one first: an installation to internal storage does not start while this card is in the slot.	SD 卡（{1}）上已有 Linux 安装（f50sd），设备总是先启动它：只要这张卡还在卡槽中，安装到内部存储的系统就不会启动。
 Take the card out before the device restarts, or erase its installation first with the uninstaller.	请在设备重启前取出这张卡，或先用卸载程序（uninstall）清除卡上的安装。
 Type internal to install to internal storage anyway	输入 internal 以仍然安装到内部存储
-adb to Linux over USB is on and lets every computer in: a root shell without a password for anyone who plugs in a cable. Let in only this computer's adb key (~/.android/adbkey.pub) instead? (yes/no)	通过 USB 对 Linux 的 adb 已开启，并接受任何电脑：任何插上数据线的人都能获得无需密码的 root shell。改为只接受这台电脑的 adb 密钥（~/.android/adbkey.pub）吗？(是/否)
+Authorise this computer's key for Linux USB adb? (yes/no)	允许这台电脑使用 USB ADB 登录 Linux 吗？（是/否）
 no adb key of this computer to authorise ({1})	这台电脑没有可授权的 adb 密钥（{1}）
 adb to Linux:   {1}	Linux adb：     {1}
 on, only for the adb key of this computer	开启，仅限这台电脑的 adb 密钥
-on, for every computer: a root shell without a password (on the device: f50-usb adb auth keys, or f50-usb adb off)	开启，任何电脑均可：无需密码的 root shell（在设备上：f50-usb adb auth keys，或 f50-usb adb off）
+keys only, no key authorised yet	仅允许授权密钥登录，目前未授权任何密钥
+keep the existing ADB settings	保留已有的 ADB 设置
 asking it over adb ({1})	正在通过 adb 请求（{1}）
 Android runs from slot {1}; Linux goes to slot {2} (boot_{2})	Android 从槽位 {1} 运行；Linux 将安装到槽位 {2}（boot_{2}）
 boot_a and boot_b are the same partition	boot_a 和 boot_b 是同一个分区

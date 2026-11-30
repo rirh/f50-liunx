@@ -9,14 +9,14 @@ const m: Messages["system"] = {
     clients: {
       title: "Connected devices",
       description:
-        "Wi-Fi, USB and wired devices and their traffic limits (refreshed every 15 s)",
+        "Traffic totals and limits for Wi-Fi, USB and wired devices (refreshed every 15 s)",
       col: {
         name: "Name",
         ip: "IP address",
         signal: "Signal",
         tx: "TX rate",
         rx: "RX rate",
-        connected: "Connected",
+        connected: "Online time",
         left: "Time left",
       },
       expired: "Expired",
@@ -27,6 +27,14 @@ const m: Messages["system"] = {
       emptyConnected: "No connected devices detected",
       emptyLeases: "No DHCP leases",
       connection: { wifi: "Wi-Fi", usb: "USB", ethernet: "Ethernet" },
+      details: { open: "Details", title: "Device details", connection: "Connection" },
+      duration: { underMinute: "< 1 min", minutes: "{minutes} min" },
+      traffic: {
+        title: "Total traffic",
+        upload: "↑ {size}",
+        download: "↓ {size}",
+        unavailable: "Device traffic is temporarily unavailable.",
+      },
       limits: {
         title: "Traffic limits",
         cap: "Total",
@@ -35,7 +43,7 @@ const m: Messages["system"] = {
         downloadField: "Download rate limit (Mbps)",
         unlimited: "Unlimited",
         reached: "Cap reached",
-        hint: "{device}. Leave a field blank or enter 0 for unlimited. The cap counts uploads and downloads together and pauses internet access when reached. Clearing the cap resets usage.",
+        hint: "{device}. Leave a field blank or enter 0 for unlimited. The cap counts uploads and downloads together and pauses internet access when reached. Clearing the cap resets usage tracked against the cap.",
         unavailable: "The saved device traffic limits could not be applied.",
       },
     },

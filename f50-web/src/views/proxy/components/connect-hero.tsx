@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Link } from "react-router-dom";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AnimatedSegmentedTabs } from "@/components/ui/animated-segmented-tabs";
@@ -10,9 +10,9 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useGSAP } from "@gsap/react";
 import { gsap } from "gsap";
+import { useAtomValue } from "jotai";
 import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon } from "lucide-react";
 import { NodeFlag } from "./node-flag";
-import { probeNode } from "../api";
 import { routingHint, routingLabel, ROUTINGS } from "../lib/configs";
 import { plainName } from "../lib/country";
 import {
@@ -23,14 +23,9 @@ import {
   TONE,
 } from "../lib/format";
 import { type Rate, useRates } from "../lib/rates";
-import { useProxyStatus, useSetProxy } from "../queries";
+import { useProbe, useProxyStatus, useSetProxy } from "../queries";
+import { type Latency, latencyAtom } from "../store";
 import type { Profile, Routing } from "../types";
-
-type Probe =
-  | { state: "pending" }
-  | { state: "ok"; ms: number }
-  | { state: "fail"; error: string }
-  | null;
 
 /**
  * A smooth path through points one unit apart from `x0`: monotone cubic segments (Fritsch–Carlson, as d3's
@@ -173,17 +168,18 @@ function Sparkline({ rates }: { rates: Rate[] }) {
  */
 function LiveLine({
   now,
-  probe,
+  latency,
   onTest,
 }: {
   now: number;
-  probe: Probe;
+  latency: Latency | undefined;
   onTest: () => void;
 }) {
   const { data: s } = useProxyStatus();
   const rate = useRates().at(-1) ?? { up: 0, down: 0 };
   if (!s) return null;
   const h = s.health;
+  const failure = typeof latency === "object" ? latency : undefined;
   const problem = h
     ? !h.online
       ? t("proxy.hero.offline")
@@ -192,12 +188,12 @@ function LiveLine({
         : null
     : null;
   const delay =
-    probe?.state === "pending" ? (
+    latency === "pending" ? (
       <SweepShine>{t("proxy.node.testing")}</SweepShine>
-    ) : probe?.state === "ok" ? (
-      <span className={latencyTone(probe.ms)}>{probe.ms} ms</span>
-    ) : probe?.state === "fail" ? (
-      <span className="text-destructive">{t("proxy.node.timeout")}</span>
+    ) : typeof latency === "number" ? (
+      <span className={latencyTone(latency)}>{latency} ms</span>
+    ) : failure ? (
+      <span className="text-destructive">{failure.label}</span>
     ) : problem ? (
       <span className={h?.online ? TONE.warn : "text-destructive"}>
         {problem}
@@ -213,18 +209,17 @@ function LiveLine({
       <button
         type="button"
         onClick={onTest}
-        disabled={probe?.state === "pending"}
+        disabled={latency === "pending"}
         title={
-          probe?.state === "fail"
-            ? probe.error
-            : `${t("proxy.hero.test")} · ${t("proxy.hero.healthHint")}`
+          failure?.detail ??
+          `${t("proxy.hero.test")} · ${t("proxy.hero.healthHint")}`
         }
         className="-mx-1 flex items-center gap-1 rounded px-1 outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <span
           className={cn(
             "size-1.5 rounded-full",
-            problem || probe?.state === "fail" ? "bg-destructive" : TONE.goodBg,
+            problem || failure ? "bg-destructive" : TONE.goodBg,
           )}
         />
         {delay}
@@ -251,7 +246,8 @@ export function ConnectHero({ profile }: { profile: Profile }) {
   const s = status.data;
   const set = useSetProxy();
   const rates = useRates();
-  const [probe, setProbe] = useState<Probe>(null);
+  const { probe } = useProbe();
+  const latencies = useAtomValue(latencyAtom);
 
   const selected = allNodes(profile).find((n) => n.id === profile.selected);
   const enabled = s?.enabled ?? profile.enabled;
@@ -263,23 +259,11 @@ export function ConnectHero({ profile }: { profile: Profile }) {
     ) ?? profile.configs[0];
   const busy = set.isPending;
   const running = state === "running";
+  const nodeId = s?.node?.id ?? selected?.id;
 
   const toggle = (on: boolean) => set.mutate({ enabled: on });
   const pickRouting = (r: Routing) =>
     r !== routing && set.mutate({ routing: r });
-  const test = async () => {
-    if (!selected || probe?.state === "pending") return;
-    setProbe({ state: "pending" });
-    try {
-      const { ms } = await probeNode(selected.id);
-      setProbe({ state: "ok", ms });
-    } catch (e) {
-      setProbe({
-        state: "fail",
-        error: e instanceof Error ? e.message : String(e),
-      });
-    }
-  };
 
   let caption: React.ReactNode;
   if (busy)
@@ -294,8 +278,10 @@ export function ConnectHero({ profile }: { profile: Profile }) {
     caption = (
       <LiveLine
         now={status.dataUpdatedAt}
-        probe={probe}
-        onTest={() => void test()}
+        latency={nodeId ? latencies[nodeId] : undefined}
+        onTest={() => {
+          if (nodeId) void probe(nodeId);
+        }}
       />
     );
   else if (state === "error")

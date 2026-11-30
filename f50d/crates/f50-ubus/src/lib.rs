@@ -59,6 +59,11 @@ pub struct Client {
 }
 
 impl Client {
+    /// Prepares a client that dials ubusd on its first call, within that call's timeout.
+    pub fn lazy(socket: &Path) -> Client {
+        Client { inner: Arc::new(client::ClientInner::lazy(socket)) }
+    }
+
     /// Connects to ubusd at `socket` and completes the hello. If ubusd later restarts, the next call dials again.
     pub async fn connect(socket: &Path) -> Result<Client, UbusError> {
         let inner = client::ClientInner::connect(socket).await?;

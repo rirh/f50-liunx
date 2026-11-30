@@ -59,7 +59,7 @@ impl System {
         }))
     }
 
-    /// `f50.system clients`: connected stations, DHCP leases and per-client limits.
+    /// `f50.system clients`: connected stations, DHCP leases, traffic and per-client limits.
     pub async fn clients(&self) -> f50_core::Result<Value> {
         let p = &self.inner.platform;
         let cfg = &self.inner.cfg;
@@ -68,6 +68,7 @@ impl System {
             dash::wired_clients(p, &cfg.wifi_device),
             self.inner.client_limits.view(),
         );
+        dash::fill_station_duration(p, &cfg.wifi_device, &mut stations, &self.inner.wifi_connected_since).await;
         let leases = dash::leases(&p.paths().sys(&cfg.leases_file));
         for client in &mut connected {
             dash::join(std::slice::from_mut(&mut client.station), &leases);
@@ -75,6 +76,7 @@ impl System {
         dash::join(&mut stations, &leases);
         connected.retain(|client| !stations.iter().any(|s| s.mac == client.station.mac));
         connected.extend(stations.iter().cloned().map(|station| dash::ConnectedClient { connection: "wifi", station }));
+        let traffic = self.inner.client_traffic.view(connected.iter().map(|client| client.station.mac.as_str()));
         let (limits, limits_active) = match limits {
             Ok(view) => view,
             Err(e) => {
@@ -88,6 +90,7 @@ impl System {
             "leases": leases,
             "limits": limits,
             "limits_active": limits_active,
+            "traffic": traffic,
         }))
     }
 }

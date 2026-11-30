@@ -172,7 +172,7 @@ export function SystemCard({ s }: { s: DashboardStatus }) {
               </span>
             )}
           </Link>
-          <span className="flex min-w-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs whitespace-nowrap text-muted-foreground">
             <span className="shrink-0">
               {uptime == null
                 ? "—"

@@ -2,7 +2,7 @@
 import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 
-export type Latency = number | "pending" | "fail";
+export type Latency = number | "pending" | { label: string; detail: string };
 
 /** Delay test results by node id; cleared when a subscription is refreshed. */
 export const latencyAtom = atom<Record<string, Latency>>({});

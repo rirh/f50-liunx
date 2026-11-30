@@ -112,7 +112,8 @@ mod tests {
         assert!(!ts_near("2026-10-13 09:41:07", "2026-10-14 09:41:07"));
         assert_eq!(ts_secs("2000-01-01 00:00:00"), Some(0));
         // a timestamp that cannot be read is near everything, and decides nothing
-        for bad in ["", "2026-13-01 00:00:00", "2025-02-29 00:00:00", "2026-10-13 24:00:00", "20:6-10-13 09:41:07", "x"] {
+        for bad in ["", "2026-13-01 00:00:00", "2025-02-29 00:00:00", "2026-10-13 24:00:00", "20:6-10-13 09:41:07", "x"]
+        {
             assert!(ts_secs(bad).is_none());
             assert!(ts_near(bad, "2026-10-13 09:41:07"));
         }

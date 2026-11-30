@@ -788,8 +788,8 @@ class Install(Device):
         for shell in self.each_shell():
             self.device(pull=False, existing=True, passwords={'openwrt': 'oldroot99'})
             env = dict(F50_STORAGE='internal')
-            # default linux, attempts, hotspot, gpu, adb, update/wipe, keep, then the passwords
-            answers = ['yes', '5', 'no', 'no', 'no', 'update', 'yes', 'a1', 'b2', 'c3']
+            # default linux, attempts, hotspot, gpu, update/wipe, keep, then the passwords
+            answers = ['yes', '5', 'no', 'no', 'update', 'yes', 'a1', 'b2', 'c3']
             r = self.run_script(shell, 'install.sh', stdin='\n'.join(answers) + '\n', **env)
             out = r.stdout + r.stderr
             self.assertEqual(out.count('that is not the current password of "root" in openwrt'), 3, out)

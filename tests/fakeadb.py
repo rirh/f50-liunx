@@ -471,14 +471,18 @@ def main(argv):
         return 1
     if cmd == 'shell':
         line = ' '.join(rest)
-        m = re.fullmatch(r"su -c '(.*)'", line, re.S)
+        if rest == ['-T', 'nc', '-U', '/data/local/tmp/f50-root/command.sock']:
+            log('read', argv, line)
+            return 1
+        m = re.fullmatch(r'''su -c (['"])(.*)\1''', line, re.S)
         if m:
+            command = m.group(2)
             if not st['root']:
-                log('read', argv, m.group(1))
+                log('read', argv, command)
                 sys.stderr.write('/system/bin/sh: su: inaccessible or not found\n')
                 return 127
-            text, kind = su(st, m.group(1), argv)
-            log(kind, argv, m.group(1))
+            text, kind = su(st, command, argv)
+            log(kind, argv, command)
             if text:
                 out.write(text + '\n')
             return 0

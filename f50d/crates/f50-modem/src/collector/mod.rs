@@ -117,11 +117,8 @@ impl Collector {
                 self.publish_down("the modem is not answering (radio off, modem restarting, or no AT channel)");
                 continue;
             }
-            let full_interval = if idle {
-                inner.cfg.full_interval.max(IDLE_FULL_INTERVAL)
-            } else {
-                inner.cfg.full_interval
-            };
+            let full_interval =
+                if idle { inner.cfg.full_interval.max(IDLE_FULL_INTERVAL) } else { inner.cfg.full_interval };
             let full = self.last_full.is_none_or(|t| t.elapsed() >= full_interval);
             let limit = if full { inner.cfg.full_deadline } else { inner.cfg.fast_deadline };
             tokio::select! {

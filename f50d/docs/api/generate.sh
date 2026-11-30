@@ -4,7 +4,7 @@
 # web console serves with Swagger UI (f50-web/public/api-docs/openapi.json).
 #
 #   f50d/docs/api/generate.sh            over adb (the default)
-#   SSH=root@192.168.77.1 f50d/docs/api/generate.sh
+#   SSH=root@192.168.0.1 f50d/docs/api/generate.sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)

@@ -465,12 +465,13 @@ class Systems(ShellTest):
             self.run_install(shell, UPDATE='1', PWHASH='$6$salt$hash')
             self.assertEqual((self.M / 'openwrt' / 'etc' / 'config' / 'network').read_text(), 'mine\n')
 
-    def test_only_openwrt_and_the_vendor_kernel(self):
+    def test_only_openwrt_and_supported_kernels(self):
         # refused before anything is touched: right after the env file is read
         head = SRC[:SRC.index('# --- android-disk begin')]
         self.assertIn('case $_os in openwrt) ;; *)', head)
-        self.assertIn('case ${KERNEL:-5.4} in 5.4) ;; *)', head)
-        self.assertIn('echo 5.4 > $M/boot/kernel; echo 5.4 > $M/boot/installed.kernel', SRC)
+        self.assertIn('KERNEL=${KERNEL:-5.4}', head)
+        self.assertIn('case $KERNEL in 5.4) ;; *)', head)
+        self.assertIn('echo "$KERNEL" > $M/boot/kernel; echo "$KERNEL" > $M/boot/installed.kernel', SRC)
         for gone in ('WIPE_LEGACY', 'extra_from_push', 'f50-extra-', 'sd_fstab', '$M/$os/etc/systemd'):
             self.assertNotIn(gone, SRC)
 
@@ -481,7 +482,7 @@ class Systems(ShellTest):
             shutil.rmtree(self.M / 'openwrt', ignore_errors=True)
             self.tarball('openwrt')
             self.run_install(shell, PWHASH='$6$salt$hash')
-            # nothing set: the system has adb on for every computer (f50-adbd's default)
+            # nothing set: the system uses default keys mode with no authorised key
             self.assertFalse((etc / 'adb').exists())
             self.assertFalse((etc / 'adb_auth').exists())
             self.assertFalse((etc / 'adb_keys').exists())
@@ -492,14 +493,19 @@ class Systems(ShellTest):
             self.assertEqual(key + '\n', (etc / 'adb_keys').read_text())
             self.assertEqual(0o600, (etc / 'adb_keys').stat().st_mode & 0o777)
             self.assertIn('adb over USB on, only for me@my-pc', r.stdout)
-            # an update: the key once, and ADB=0 takes nothing away
+            # an upgrade preserves explicit mode, on/off, and keys even if a caller requests enrolment
+            (etc / 'adb').write_text('off\n')
+            (etc / 'adb_auth').write_text('open\n')
             self.tarball('openwrt')
-            self.run_install(shell, UPDATE='1', PWHASH='$6$salt$hash', ADB='1', ADB_KEY=key)
+            self.run_install(shell, UPDATE='1', PWHASH='$6$salt$hash', ADB='1',
+                             ADB_KEY='QAAAA' + 'B' * 694 + '= another@pc')
+            self.assertEqual('off\n', (etc / 'adb').read_text())
+            self.assertEqual('open\n', (etc / 'adb_auth').read_text())
             self.assertEqual(key + '\n', (etc / 'adb_keys').read_text())
             self.tarball('openwrt')
             self.run_install(shell, UPDATE='1', PWHASH='$6$salt$hash', ADB='0', ADB_KEY='')
-            self.assertEqual('on\n', (etc / 'adb').read_text())
-            self.assertEqual('keys\n', (etc / 'adb_auth').read_text())
+            self.assertEqual('off\n', (etc / 'adb').read_text())
+            self.assertEqual('open\n', (etc / 'adb_auth').read_text())
             self.assertEqual(key + '\n', (etc / 'adb_keys').read_text())
 
     def test_update_adds_the_config_files_of_the_images_new_packages(self):

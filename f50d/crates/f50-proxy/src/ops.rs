@@ -267,6 +267,9 @@ impl Proxy {
         match (r, ms) {
             (Ok(_), Some(ms)) => Ok(json!({ "ms": ms })),
             (Ok(_), None) => Err(Error::failed("the node did not answer")),
+            (Err(e), _) if e.code() == Code::Failed && e.message() == "timeout" => {
+                Err(Error::timeout("the node probe"))
+            }
             (Err(e), _) => Err(e),
         }
     }

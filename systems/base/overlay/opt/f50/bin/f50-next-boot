@@ -107,18 +107,18 @@ set_conf() {
 # armed for Linux with the file still saying android, or the reverse.
 PENDING_CONF=
 misc_bc() { dd if="$MISC" bs=1 skip=2048 count=32 2>/dev/null | od -An -tx1 -v | tr -d ' \n'; }
-put_bc() {  # put_bc FILE: write and read back; false when either fails
-    dd if="$1" of="$MISC" bs=1 seek=2048 conv=notrunc 2>/dev/null || return 1
-    sync
-    [ "$(misc_bc)" = "$(hex_of "$1")" ]
+put_bc() {  # put_bc FILE: flush the block device before reading it back
+    local dd_cmd=(dd)
+    [ ! -x /opt/f50/bin/busybox ] || dd_cmd=(/opt/f50/bin/busybox dd)
+    "${dd_cmd[@]}" if="$1" of="$MISC" bs=1 seek=2048 conv=notrunc,fsync 2>/dev/null ||
+        { echo "writing or flushing misc failed" >&2; return 1; }
+    [ "$(misc_bc)" = "$(hex_of "$1")" ] || { echo "misc verify failed" >&2; return 1; }
 }
 write_bc() {
     local prev tmp
     [ -s "$1" ] || { echo "no boot control block $1 (initramfs too old for this slot?)" >&2; exit 1; }
     prev=$(misc_bc)
-    dd if="$1" of="$MISC" bs=1 seek=2048 conv=notrunc 2>/dev/null || { echo "writing misc failed" >&2; exit 1; }
-    sync
-    [ "$(misc_bc)" = "$(hex_of "$1")" ] || { echo "misc verify failed" >&2; exit 1; }
+    put_bc "$1" || exit 1
     if [ -n "$PENDING_CONF" ]; then
         if ! set_conf "$PENDING_CONF"; then
             tmp=$(mktemp)

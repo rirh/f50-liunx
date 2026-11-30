@@ -8,4 +8,5 @@ include make/test.mk
 include make/deploy.mk
 include make/device.mk
 include make/dev.mk
+include make/release.mk
 include make/help.mk

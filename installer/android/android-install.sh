@@ -24,11 +24,9 @@
 #   KEEP_PW_OSES="..."  with UPDATE=1: the systems whose accounts and passwords stay exactly as they are (PWHASH and
 #                      PW_SET do not touch them); install.sh: those whose current password the user confirmed
 #   IMPORT_HOTSPOT=0|1 copy Android's hotspot SSID/passphrase into each system
-#   KERNEL=5.4         the kernel in the new boot image (boot/kernel); the vendor 5.4 is the only one, and not set
-#                      means 5.4 (anything else is refused before anything is written)
-#   ADB=0|1 ADB_KEY    adb over USB to each system: 1 lets in only the adb public key ADB_KEY ("BASE64 name",
-#                      etc/f50/adb_keys; "keys" in etc/f50/adb_auth); 0 writes nothing, and a system that was
-#                      never told otherwise has adb on for every computer (f50-adbd)
+#   KERNEL=5.4         the series in the new boot image (boot/kernel). Unset means vendor 5.4.
+#   ADB=0|1 ADB_KEY    with UPDATE=0: 1 authorises the installing computer's USB adb public key ("BASE64 name");
+#                      0 leaves the default keys mode with no key. An upgrade keeps the installed ADB settings.
 # Environment (not the env file): F50_LOCK_DIR, where the lock of a timed-out SD-card stage lives (default $T;
 # the Magisk installer: /data/adb), F50_STAGE_STALL / F50_STAGE_POLL / F50_BOOT_ID, the stage guard's knobs for
 # the tests (see the stage block).
@@ -39,12 +37,12 @@ umask 022
 # can write (F50_DEVICE_WORK): files in /data/local/tmp can be replaced by the shell user after they were checked.
 T=${F50_DEVICE_WORK:-/data/local/tmp}
 . $T/f50-install.env
-# F50 + OpenWrt + the vendor 5.4 kernel only: a request for anything else (an older computer installer's Ubuntu,
-# openwrt-luci or a mainline kernel) is refused here, before anything is touched
+# The computer installer supports plain OpenWrt with the vendor kernel.
 for _os in $OSES; do
     case $_os in openwrt) ;; *) echo "[device] $_os is not supported (only openwrt); nothing was changed"; exit 1 ;; esac
 done
-case ${KERNEL:-5.4} in 5.4) ;; *) echo "[device] kernel $KERNEL is not supported (only 5.4); nothing was changed"; exit 1 ;; esac
+KERNEL=${KERNEL:-5.4}
+case $KERNEL in 5.4) ;; *) echo "[device] kernel $KERNEL is not supported (only 5.4); nothing was changed"; exit 1 ;; esac
 # --- android-disk begin
 # The internal disk, as Android's by-name links have it: the disk that holds misc - mmcblk0 on an eMMC unit, sda on a
 # UFS one (issue #396; installer/lib/storage.sh's internal_disk asks the same) - and what its partitions are named after
@@ -899,6 +897,15 @@ for os in $OSES; do
         sed -i "s|^$pwu:[^:]*:|$pwu:$PWHASH:|" $M/$os.new/etc/shadow
     fi
     rm -f $M/$os.new$ACCOUNTS_MARK
+    if [ "${UPDATE:-0}" = 0 ] && [ "${ADB:-0}" = 1 ] && [ -n "${ADB_KEY:-}" ]; then
+        adb_dir=$M/$os.new/etc/f50
+        mkdir -p "$adb_dir"
+        printf 'keys\n' > "$adb_dir/adb_auth"
+        printf 'on\n' > "$adb_dir/adb"
+        ( umask 077; printf '%s\n' "$ADB_KEY" > "$adb_dir/adb_keys" )
+        chmod 600 "$adb_dir/adb_keys"
+        say "$os: adb over USB on, only for ${ADB_KEY#* }"
+    fi
     # The old system goes aside under a name of its own and is removed when the new one is in place: files carried
     # by link are the same files in both, and a run that died between these steps must not leave a state in which
     # the next one would delete them (see the top of this loop). <os>.broken: the name f50-update removes too.
@@ -915,19 +922,6 @@ for os in $OSES; do
         umask 022
     fi
     if [ "$DEFAULT_LINUX" = 1 ]; then echo linux > $R/etc/f50/default-boot; else rm -f $R/etc/f50/default-boot; fi
-    # adb over USB to Linux for the installing computer's key only (whoever holds it gets a root shell); ADB=0
-    # changes nothing (an update keeps etc/f50 and with it the setting and the keys), and a system with nothing
-    # set has adb on for every computer
-    if [ "${ADB:-0}" = 1 ] && [ -n "${ADB_KEY:-}" ]; then
-        # keys first: with only one of the two written, the system reads keys either way (f50-adbd, auth_read)
-        echo keys > $R/etc/f50/adb_auth
-        echo on > $R/etc/f50/adb
-        umask 077
-        grep -qF "${ADB_KEY%% *}" $R/etc/f50/adb_keys 2>/dev/null || echo "$ADB_KEY" >> $R/etc/f50/adb_keys
-        umask 022
-        chmod 600 $R/etc/f50/adb_keys
-        say "$os: adb over USB on, only for ${ADB_KEY#* }"
-    fi
     rm -f $tarball
 done
 mkdir -p $M/.f50
@@ -935,8 +929,8 @@ sd_unmark $M
 echo "$BOOT_OS" > $M/.f50/boot-os
 # --- install-os end
 case ${BOOT_ATTEMPTS:-} in [1-6]) echo "$BOOT_ATTEMPTS" > $M/.f50/boot-attempts ;; esac
-# the vendor 5.4 kernel, the only one (checked at the start)
-mkdir -p $M/boot; echo 5.4 > $M/boot/kernel; echo 5.4 > $M/boot/installed.kernel
+# Keep OTA on the selected kernel series.
+mkdir -p $M/boot; echo "$KERNEL" > $M/boot/kernel; echo "$KERNEL" > $M/boot/installed.kernel
 # the boot image is the installer's now: a release tag left by an earlier f50-update would describe another one
 rm -f $M/boot/installed.tag
 [ -n "$ssid" ] && say "hotspot: SSID $ssid imported (passphrase ${#psk} chars)"

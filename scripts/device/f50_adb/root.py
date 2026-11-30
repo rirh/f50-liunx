@@ -102,8 +102,11 @@ def inject_configuration(adb, target):
 def ensure_stable(adb):
     host = adb.host
     payload = usb_payload(host.top)
-    host.say('开始连接保持：USB、TCP 5555 与 root 必须连续可用 30 秒，保持阶段最多 60 秒。')
-    host.say('实际 USB 恢复为 adb-only 时，USB 网卡可能断开；TCP 备用连接需要电脑连着 F50 Wi-Fi。')
+    if adb.config.for_switch:
+        host.say('等待同一台 F50 的 USB ADB 和 root 就绪，随后切换 OpenWrt。')
+    else:
+        host.say('开始连接保持：USB、TCP 5555 与 root 必须连续可用 30 秒，保持阶段最多 60 秒。')
+        host.say('实际 USB 恢复为 adb-only 时，USB 网卡可能断开；TCP 备用连接需要电脑连着 F50 Wi-Fi。')
     deadline = time.monotonic() + 60
     stable_since = None
     last_apply = 0
@@ -154,6 +157,12 @@ def ensure_stable(adb):
                     host.say('设置请求期间断线，结果未知；重新读回实际状态后再决定是否补写。')
             time.sleep(1)
             continue
+        if adb.config.for_switch:
+            if current == adb.usb:
+                host.say('已通过同一台 F50 的 USB ADB 确认 UID=0，开始切换 OpenWrt。')
+                return
+            time.sleep(1)
+            continue
         usb_ok = adb.probe_transport(adb.usb, deadline)
         tcp_ok = adb.tcp_target(deadline) is not None
         if not usb_ok or not tcp_ok:
@@ -177,4 +186,6 @@ def ensure_stable(adb):
             host.say('本次开机已确认；Android 重启后会重新准备 root，不能据此承诺永久开启。')
             return
         time.sleep(1)
+    if adb.config.for_switch:
+        raise RuntimeError(f'60s 内未通过同一台 F50 的 USB ADB 确认 root，未切换系统。请查看 {host.log_path}')
     raise RuntimeError(f'60s 内未达到 USB/TCP/root 连续 30s 可用，未宣告成功。请查看 {host.log_path}')

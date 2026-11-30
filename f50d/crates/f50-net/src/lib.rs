@@ -88,7 +88,7 @@ impl Default for NetConfig {
             wlan: "wlan0".into(),
             lan_bridge: "br-lan".into(),
             lan_interface: "lan".into(),
-            default_lan_ip: std::net::Ipv4Addr::new(192, 168, 77, 1),
+            default_lan_ip: std::net::Ipv4Addr::new(192, 168, 0, 1),
             default_country: "TR".into(),
             client_metric: 50,
             join_wait: Duration::from_secs(25),

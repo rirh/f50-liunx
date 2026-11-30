@@ -58,7 +58,7 @@ const m: Messages["maintenance"] = {
       },
       post: {
         label: "Finish (S99)",
-        description: "Marks this boot as good after a delay",
+        description: "Confirms the boot when local management is ready",
       },
       noClock: "Clock not set",
       uptime: "{n} s after power-on",

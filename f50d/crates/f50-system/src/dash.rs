@@ -1,6 +1,7 @@
 //! The home page's non-modem figures (dashboard-info): Wi-Fi clients, DHCP leases, tracked connections, the
 //! USB-C link. Every list is bounded; every external ask has a hard timeout.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -8,6 +9,7 @@ use f50_core::exec::Cmd;
 use f50_platform::Platform;
 use serde::Serialize;
 use serde_json::Value;
+use tokio::sync::Mutex;
 
 /// At most this many Wi-Fi clients and leases are listed.
 pub(crate) const CLIENTS_MAX: usize = 64;
@@ -101,6 +103,61 @@ pub(crate) async fn stations(dev: &str, fill: bool) -> Vec<Station> {
         }
     }
     list
+}
+
+/// The vendor driver can list stations without timing data. Use hostapd's latest association event in that case.
+pub(crate) async fn fill_station_duration(
+    platform: &Platform,
+    dev: &str,
+    stations: &mut [Station],
+    connected_since: &Mutex<BTreeMap<String, u64>>,
+) {
+    let mut since = connected_since.lock().await;
+    since.retain(|mac, _| stations.iter().any(|s| &s.mac == mac));
+    if stations.iter().all(|s| s.conn_min.is_some()) {
+        return;
+    }
+
+    let events = Cmd::new("logread")
+        .args(["-t", "-e", "AP-STA-"])
+        .timeout(Duration::from_secs(2))
+        .ok()
+        .await
+        .unwrap_or_default();
+    for line in events.lines() {
+        let Some((prefix, message)) = line.split_once(" hostapd: ") else { continue };
+        let Some(message) = message.strip_prefix(dev).and_then(|s| s.strip_prefix(": ")) else { continue };
+        let mut fields = message.split_whitespace();
+        let (Some(event), Some(mac)) = (fields.next(), fields.next()) else { continue };
+        let Some(station) = stations.iter().find(|s| s.mac.eq_ignore_ascii_case(mac)) else { continue };
+        match event {
+            "AP-STA-CONNECTED" => {
+                // logread -t adds a Unix timestamp in brackets, independent of the displayed time zone.
+                if let Some(ts) = prefix
+                    .rsplit_once(" [")
+                    .and_then(|(_, stamp)| stamp.split_once(']'))
+                    .map(|(stamp, _)| stamp)
+                    .and_then(|stamp| stamp.split('.').next())
+                    .and_then(|seconds| seconds.parse().ok())
+                {
+                    since.insert(station.mac.clone(), ts);
+                }
+            }
+            "AP-STA-DISCONNECTED" => {
+                since.remove(&station.mac);
+            }
+            _ => {}
+        }
+    }
+    let now = f50_core::time::unix_now();
+    let uptime = crate::facts::uptime(platform);
+    for station in stations.iter_mut().filter(|s| s.conn_min.is_none()) {
+        station.conn_min = since
+            .get(&station.mac)
+            .and_then(|&start| now.checked_sub(start))
+            .filter(|&age| uptime.is_some_and(|up| age <= up))
+            .map(|age| age / 60);
+    }
 }
 
 /// One DHCP lease.

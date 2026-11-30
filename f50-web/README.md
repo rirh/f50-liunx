@@ -5,23 +5,23 @@
 接口清单见 [`../f50d/docs/API.md`](../f50d/docs/API.md)，运行时也可调用 `f50.meta describe` 取得。
 
 ```sh
-make dev            # 127.0.0.1:5173，/ubus 和 /cgi-bin 代理到设备（F50_DEVICE=http://192.168.77.1）
-make build          # 生产构建到 dist/（base 为 /f50/）
-make deploy         # 构建并经 SSH 复制到设备的 /www/f50（DEVICE=root@192.168.77.1）
+make dev            # 127.0.0.1:5173，/ubus 和 /cgi-bin 代理到设备（F50_DEVICE=http://192.168.0.1）
+make build          # 生产构建到 dist/（base 为 /）
+make deploy         # 构建并经 SSH 复制到设备的 /www（DEVICE=root@192.168.0.1）
 make deploy-stage   # stage 构建，复制到 STAGE_DEVICE
 ```
 
-镜像构建时由 `f50d/openwrt/install.sh ROOT BINARY SRC dist` 安装到 `/www/f50`；页面在站点根路径（`/`、`/sms`），`/www/index.html` 链接到 `f50/index.html`。LuCI 仍在 `/cgi-bin/luci`。
+镜像构建时由 `f50d/openwrt/install.sh ROOT BINARY SRC dist` 安装到 `/www`。控制台从 `/` 进入，LuCI 从 `/cgi-bin/luci` 进入。
 
 ### 与脚手架默认的不同
 
-- **History 路由，页面在根路径**：文件在 `/www/f50`（构建的 `base` 是 `/f50/`），页面地址是 `/`、`/sms`。uhttpd 自身不会把深层路径回退到 `index.html`：uci-defaults `93-f50-web`（以及 `make deploy`）把 `uhttpd.main.error_page` 设为 `/f50/index.html`，没有对应文件的路径都交给控制台，由它显示自己的 404。旧的 `/f50/#/sms` 地址在启动时改写为 `/sms`。路由不能用 `/f50`、`/ubus`、`/cgi-bin`、`/luci-static` 开头。
+- **History 路由**：首次启动和 `make deploy` 用 `93-f50-web` 把 uhttpd 的旧控制台回退路径迁移到 `/index.html`。直接访问 `/sms` 等页面会加载控制台，由前端路由处理。直接访问 `/index.html` 会规范到 `/`，旧书签 `/f50/#/sms` 会规范到 `/sms`。
 - **布局**：用 shadcn Sidebar 的管理后台布局取代了首页/关于的分段标签；去掉了 Cookie 提示（路由器管理页没有用）。
 - **请求**：`src/lib/request.ts` 是唯一的 fetch 封装；`src/lib/ubus.ts` 提供 `f50(object, method, args)`，解开 f50d 的 `{ok,data}` / `{ok:false,code,error,field}`，失败时抛出 `ApiError`。会话过期会回到登录页。
 - **后台任务**：返回 `{job}` 的方法用 `useJob` / `JobProgress` 跟踪（`src/hooks/use-job.ts`，`src/components/f50/job-progress.tsx`）。
 
-- **API 文档**：`public/api-docs/` 是 Swagger UI，读同目录的 `openapi.json`（由 `f50d/docs/api/generate.sh` 从设备生成）。设备上是
-  `/f50/api-docs/`，开发时打开 `/api-docs/index.html`。“Try it out” 会把虚拟路径 `POST /{object}/{method}` 转成 `/ubus` 的
+- **API 文档**：`public/api-docs/` 是 Swagger UI，读同目录的 `openapi.json`（由 `f50d/docs/api/generate.sh` 从设备生成）。设备和开发环境均可打开
+  `/api-docs/index.html`。“Try it out” 会把虚拟路径 `POST /{object}/{method}` 转成 `/ubus` 的
   JSON-RPC 调用，并使用控制台当前的登录。
 
 ### 页面

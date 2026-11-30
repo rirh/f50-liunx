@@ -3,6 +3,9 @@
 backup/
 work/
 out/
+/release/
+/scripts/release/smoke.json
+device-tools/adbd/adbd
 *.img
 *.tar
 *.tar.gz

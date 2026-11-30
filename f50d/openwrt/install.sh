@@ -1,15 +1,15 @@
 #!/bin/sh
 # Installs f50d into an OpenWrt root and takes out the shell programs of the image's overlay that it replaces.
 #   install.sh ROOT BINARY [SRC [WEB]]   SRC: this directory (default: where the script is)
-#                                        WEB: the web console's build (f50-web/dist), installed as /www/f50
+#                                        WEB: the web console's build (f50-web/dist), installed in /www
 #   F50_PROXY_BIN=<file>                 the proxy engine (f50-proxy/dist/f50-proxy-linux-arm64), installed as
 #                                        /opt/f50/bin/f50-proxy; without it the engine's service starts nothing
 # The image build runs it after everything else is installed.
 #
 # What stays of /opt/f50: the programs that are not shell (busybox, adbd, logdw, the keys and Bluetooth helpers, the
 # carry helper), the vendor chroot (android/: the installer puts it there), the release key and the two helpers
-# preinit's early USB DHCP and the first-boot defaults use (f50-lan-ip, f50-device, with /lib/f50/usb-host.sh). The shell programs the installer also takes from systems/base/overlay/opt/f50 (f50-update,
-# f50-next-boot, storage.sh, ...) are not part of the running system.
+# preinit's early USB DHCP and the first-boot defaults use (f50-lan-ip, f50-device, with /lib/f50/usb-host.sh).
+# f50-update and f50-next-boot stay for release updates and boot trials.
 set -eu
 R=$1
 BIN=$2
@@ -35,16 +35,11 @@ for f in "$SRC"/preinit/*; do install -D -m 0644 "$f" "$R/lib/preinit/${f##*/}";
 # the proxy engine (a Go program, not shell: the clean-up below keeps it); its service is init.d/f50-proxy
 [ -z "$PROXY" ] || install -D -m 0755 "$PROXY" "$R/opt/f50/bin/f50-proxy"
 
-# the web console (f50-web): static files under /www/f50, its pages at the site root (history routing): the front
-# page is its index.html (a link, so a deploy that swaps /www/f50 keeps it current) and uhttpd's error_page answers
-# every other path with it (uci-defaults 93-f50-web). LuCI stays where it is (/cgi-bin/luci) for OpenWrt's own settings
+# Install the console at the site root alongside LuCI. Uci-defaults 93-f50-web sets the history fallback.
 if [ -n "$WEB" ]; then
-    rm -rf "$R/www/f50"
-    mkdir -p "$R/www/f50"
-    cp -R "$WEB"/. "$R/www/f50/"
-    find "$R/www/f50" -type d -exec chmod 0755 {} + && find "$R/www/f50" -type f -exec chmod 0644 {} +
+    mkdir -p "$R/www"
     rm -f "$R/www/index.html"
-    ln -s f50/index.html "$R/www/index.html"
+    cp -R "$WEB"/. "$R/www/"
 fi
 
 # enabled at boot: the S (and K) links rc.common would make
@@ -63,26 +58,35 @@ for s in "$R"/etc/init.d/f50-*; do
     rm -f "$s" "$R"/etc/rc.d/[SK][0-9][0-9]"${s##*/}"
 done
 rm -f "$R"/etc/hotplug.d/*/[0-9][0-9]-f50-* "$R"/etc/profile.d/f50.sh "$R"/etc/profile.d/f50-update.sh
-# /opt/f50: the shell programs go; programs that are not shell, the chroot and the key stay
+# /opt/f50: remove the shell programs replaced by f50d.
 for f in "$R"/opt/f50/bin/* "$R"/opt/f50/busybox-bin/*; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
-    case ${f##*/} in f50-lan-ip|f50-device) continue ;; esac
+    case ${f##*/} in f50-lan-ip|f50-device|f50-update|f50-next-boot) continue ;; esac
     [ "$(head -c 2 "$f")" = "#!" ] && rm -f "$f"
 done
 for f in "$R"/opt/f50/lib/*; do
     [ -e "$f" ] || continue
     [ "${f##*/}" = release.pub ] || rm -rf "$f"
 done
+if [ -f "$R/opt/f50/lib/release.pub" ]; then
+    # The overlay copied into the image may have the runner's uid. The updater trusts only a root-owned key.
+    chown 0:0 "$R/opt/f50" "$R/opt/f50/lib" "$R/opt/f50/lib/release.pub"
+    chmod 0644 "$R/opt/f50/lib/release.pub"
+fi
 # the links in /usr/bin to programs that are gone
 for l in "$R"/usr/bin/*; do
     [ -L "$l" ] || continue
     case $(readlink "$l") in /opt/f50/bin/*) [ -e "$R$(readlink "$l")" ] || rm -f "$l" ;; esac
 done
+for n in f50-update f50-next-boot; do
+    [ -x "$R/opt/f50/bin/$n" ] || continue
+    chown 0:0 "$R/opt/f50/bin" "$R/opt/f50/bin/$n"
+    ln -sf "/opt/f50/bin/$n" "$R/usr/bin/$n"
+done
 
 # ------------------------------------------------------------------ checks
 [ -x "$R/usr/sbin/f50d" ] || { echo "f50d is not installed" >&2; exit 1; }
-[ -z "$WEB" ] || [ -f "$R/www/f50/index.html" ] || { echo "the web console is not installed" >&2; exit 1; }
-[ -z "$WEB" ] || [ "$(readlink "$R/www/index.html")" = f50/index.html ] || { echo "the front page is not the web console" >&2; exit 1; }
+[ -z "$WEB" ] || [ -f "$R/www/index.html" ] || { echo "the web console is not installed" >&2; exit 1; }
 for n in S13f50d-at S19f50d S09f50d-vendor S12f50d-hw S99f50d-post S20f50-proxy; do
     [ -e "$R/etc/rc.d/$n" ] || { echo "f50d: $n is not enabled" >&2; exit 1; }
 done

@@ -107,7 +107,7 @@ One binary, several roles (`f50d <role>`, see `crates/f50d/src/cli.rs`):
 **OpenAPI / Swagger:** [`docs/api/openapi.json`](docs/api/openapi.json), generated from the method table by `f50d openapi`
 on a device (`docs/api/generate.sh` regenerates it over adb or `SSH=root@...`). Request schemas are the validation rules;
 response `data` schemas are inferred from sampled replies (shape only, never values). Methods appear as virtual paths
-`POST /{object}/{method}`; the web console ships Swagger UI at `/f50/api-docs/` whose "Try it out" sends the real
+`POST /{object}/{method}`; the web console ships Swagger UI at `/api-docs/` whose "Try it out" sends the real
 `/ubus` JSON-RPC call with the console's login.
 
 Every object is `f50.<area>`; `f50.meta describe` returns the whole table (methods, access, field rules), and
@@ -124,9 +124,8 @@ device itself and are in no ACL.
 ## OpenWrt integration
 
 The web console (`../f50-web`, React) is installed by the same script when its build is given as the fourth
-argument: `install.sh ROOT BINARY SRC f50-web/dist` puts it in `/www/f50`, its pages at the site root
-(`/www/index.html` links to `f50/index.html`; uhttpd's `error_page`, set by uci-defaults `93-f50-web`, answers every
-other path with it).
+argument. `install.sh ROOT BINARY SRC f50-web/dist` installs the console into `/www`, and uci-defaults `93-f50-web`
+sets uhttpd's `error_page` to `/index.html` for direct visits to the console's history routes.
 
 `openwrt/` holds what the image installs beside the binary: the procd init scripts, the hotplug hooks, the netifd
 protocol handler (`f50cell`) and `/etc/config/f50d`. `openwrt/install.sh ROOT BINARY` installs them and takes the shell

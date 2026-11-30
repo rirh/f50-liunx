@@ -135,11 +135,7 @@ impl Cpu {
                 _ => (pick_governor(&pol, "schedutil"), hwmax),
             };
             let max_attr = pol.join("scaling_max_freq");
-            let limit = if keep_cap {
-                read_num::<u64>(&max_attr).map_or(max, |current| current.min(max))
-            } else {
-                max
-            };
+            let limit = if keep_cap { read_num::<u64>(&max_attr).map_or(max, |current| current.min(max)) } else { max };
             // order matters: min first (never above the current max), then max, then the governor
             let _ = std::fs::write(pol.join("scaling_min_freq"), hwmin.to_string());
             let _ = std::fs::write(max_attr, limit.to_string());

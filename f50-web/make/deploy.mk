@@ -1,16 +1,26 @@
-# Streams dist/ as a tar over one SSH connection into a directory beside the live copy, then swaps it in with one
-# rename: a half-copied console is never what the browser loads. No scp: OpenWrt's dropbear has no SFTP server, and
-# OpenSSH 10's legacy scp refuses `dist/.`. COPYFILE_DISABLE: macOS tar adds no ._ files or extended attributes.
-# Then the console's pages at the site root (history routing) on a device whose image predates that: the front page
-# becomes a link to its index.html and uhttpd answers every other path with it, as the image's uci-defaults 93-f50-web
-# does. An error_page the user set is left alone.
-root_pages = [ -L /www/index.html ] || ln -sf f50/index.html /www/index.html; \
-	if uci -q get uhttpd.main >/dev/null && [ -z "$$(uci -q get uhttpd.main.error_page)" ]; then \
-	uci set uhttpd.main.error_page=/f50/index.html && uci commit uhttpd && /etc/init.d/uhttpd restart; fi
+# Stage the build over SSH, publish its files alongside LuCI, then replace the entry HTML in one rename.
+# COPYFILE_DISABLE keeps macOS metadata out of the tar stream.
 
 define push
-	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C dist -cf - . | ssh $(SSH_OPTS) $(1) 'set -e; rm -rf $(REMOTE_DIR).new; mkdir -p $(REMOTE_DIR).new; tar -C $(REMOTE_DIR).new -xf -; rm -rf $(REMOTE_DIR).old; if [ -d $(REMOTE_DIR) ]; then mv $(REMOTE_DIR) $(REMOTE_DIR).old; fi; mv $(REMOTE_DIR).new $(REMOTE_DIR); rm -rf $(REMOTE_DIR).old; $(root_pages)'
-	@echo "deployed to $(1):$(REMOTE_DIR)"
+	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -cf - -C dist . \
+		-C "$(abspath ../systems/openwrt/overlay/etc/uci-defaults)" 93-f50-web | \
+		ssh $(SSH_OPTS) $(1) 'set -e; \
+			if [ ! -f /etc/openwrt_release ] || [ ! -x /usr/sbin/f50d ]; then \
+				echo "The SSH target is not running F50 OpenWrt." >&2; exit 1; \
+			fi; \
+			exec 9>/tmp/f50-web-deploy.lock; flock -x 9; \
+			stage=$$(mktemp -d /www/.f50-web.XXXXXX); trap "rm -rf $$stage" EXIT; \
+			tar -C "$$stage" -xf -; test -s "$$stage/index.html"; test -d "$$stage/assets/f50-web"; \
+			for entry in "$$stage"/*; do \
+				case "$$entry" in "$$stage/index.html"|"$$stage/93-f50-web") continue ;; esac; \
+				cp -R "$$entry" /www/; \
+			done; \
+			mv -f "$$stage/index.html" /www/index.html; \
+			sh "$$stage/93-f50-web" restart; \
+			for asset in /www/assets/f50-web/*; do \
+				[ -e "$$stage/assets/f50-web/$${asset##*/}" ] || rm -f "$$asset"; \
+			done'
+	@echo "deployed to $(1):/www"
 endef
 
 .PHONY: deploy deploy-stage

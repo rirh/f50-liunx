@@ -2,13 +2,9 @@
 //! keys (`/etc/f50/adb_keys`, `/root/.android/adb_keys`).
 //!
 //! On unless turned off: no file is a device that was never asked, `off` is somebody's choice that stays, and a file
-//! that says neither is a damaged choice: adb stays off. Open (the owner's decision of 2026-10-13, FINDINGS 70: every
-//! computer on the cable gets a root shell, no key asked) is one of two things and nothing else: `open` in a whole
-//! adb_auth that is root's alone, or no state at all in a directory that is root's alone. Everything else is keys -
-//! "keys", an adb_auth that is empty, unreadable, a link, writable by others or says anything else, no adb_auth on a
-//! device set up when adb took keys only (adb on, or a key authorised), a settings directory that is not root's
-//! alone. In keys mode with no key nobody gets in. Ported from `f50-adbd` (`auth_read`, `trusted`) and `f50-usb
-//! adb`.
+//! that says neither is a damaged choice: adb stays off. Only a root-owned, trusted `adb_auth` file containing
+//! `open` permits root access from any computer. Keys mode is the default and requires a configured key.
+//! Ported from `f50-adbd` (`auth_read`, `trusted`) and `f50-usb adb`.
 
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -71,7 +67,7 @@ pub(crate) fn read(net: &Net) -> (&'static str, Option<String>) {
     if has_keys(net) {
         return ("keys", Some("a key was authorised when adb took keys only (no adb_auth)".into()));
     }
-    ("open", None)
+    ("keys", None)
 }
 
 /// The number of authorised keys.
@@ -92,9 +88,7 @@ fn write(net: &Net, name: &str, word: &str) -> Result<()> {
     fsx::write_atomic(&p, format!("{word}\n").as_bytes(), 0o644)
 }
 
-/// Writes down whom adb lets in now where nothing says so yet, before "on", "off" or a key is written: without it,
-/// "on" and a key would read as a device set up when adb took keys only (adding a key to an open device would close
-/// it to every other computer).
+/// Records the default authentication mode before changing whether adb is on or adding a key.
 fn keep_auth(net: &Net) -> Result<()> {
     if there(&net.legacy("adb_auth")) {
         return Ok(());

@@ -1,0 +1,84 @@
+name: Release firmware
+
+on:
+  push:
+    tags:
+      - 'v[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9].[1-9]*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04-arm
+    env:
+      F50_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ github.ref_name }}
+      ONE_NODE: ${{ github.workspace }}/work/one-node
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check tag and signing key
+        env:
+          F50_RELEASE_KEY: ${{ secrets.F50_RELEASE_KEY }}
+        run: |
+          sh scripts/release/make-release.sh --check-tag "$RELEASE_TAG" --any-date
+          probe=$(mktemp)
+          trap 'rm -f "$probe" "$probe.sig"' EXIT
+          printf '%s\n' "$RELEASE_TAG" > "$probe"
+          sh scripts/release/sign-release.sh "$probe" systems/base/overlay/opt/f50/lib/release.pub
+
+      - name: Checkout One Node app
+        uses: actions/checkout@v7
+        with:
+          repository: voiceofhu/one-node-app
+          ref: 6432f7bd9412e177796f666253abbbda4c8843db
+          token: ${{ secrets.ONE_NODE_TOKEN }}
+          path: work/one-node/app
+          persist-credentials: false
+
+      - name: Checkout One Node core
+        uses: actions/checkout@v7
+        with:
+          repository: voiceofhu/one-node-core
+          ref: 69653f1a17693a89d7b79cb6984cea38f20bb8f2
+          token: ${{ secrets.ONE_NODE_TOKEN }}
+          path: work/one-node/core
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lz4
+          npm install --global pnpm@10
+          rustup toolchain install stable --profile minimal --target aarch64-unknown-linux-musl
+
+      - name: Build daemon, proxy, console and kernel
+        run: |
+          make f50d web
+          make -C f50-proxy device VERSION="$RELEASE_TAG"
+          make kernel
+
+      - name: Package, sign and publish firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+          F50_RELEASE_KEY: ${{ secrets.F50_RELEASE_KEY }}
+          F50_PREBUILT: '1'
+        run: sh scripts/release/make-release.sh "$RELEASE_TAG" --publish --any-date

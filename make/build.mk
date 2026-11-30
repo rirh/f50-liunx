@@ -1,5 +1,5 @@
-# Builds: f50d for the device, the web console, the vendor kernel.
-.PHONY: build f50d proxy web web-deps kernel clean
+# Builds: f50d for the device, the web console, and the kernels.
+.PHONY: build f50d proxy web web-deps kernel kernel-mainline clean
 
 build: f50d proxy web
 
@@ -20,6 +20,9 @@ web: web-deps
 # the 5.4 vendor kernel and its modules into out/ (docker; the sources are fetched on the first run)
 kernel:
 	sh kernel/vendor/build-all.sh
+
+kernel-mainline:
+	sh kernel/mainline/build.sh
 
 clean:
 	cd f50d && $(CARGO) clean

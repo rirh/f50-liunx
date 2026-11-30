@@ -2,7 +2,7 @@ import { FormDialog } from "@/components/f50/form-dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
-import { errorMessage } from "@/lib/format";
+import { errorMessage, formatBytes } from "@/lib/format";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { setClientLimit } from "../api";
@@ -40,6 +40,14 @@ export function ClientLimitDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const details = [
+    t(`system.overview.clients.connection.${client.connection}`),
+    client.ip,
+    client.mac,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const traffic = client.traffic;
   const save = useMutation({
     mutationFn: setClientLimit,
     onSuccess: () => {
@@ -60,6 +68,20 @@ export function ClientLimitDialog({
       formId="client-limit-form"
       pending={save.isPending}
     >
+      <p className="mb-3 break-words text-xs text-muted-foreground tabular-nums">
+        {details}
+        {traffic && (
+          <span className="block">
+            {t("system.overview.clients.traffic.upload", {
+              size: formatBytes(traffic.upload_bytes),
+            })}
+            {" · "}
+            {t("system.overview.clients.traffic.download", {
+              size: formatBytes(traffic.download_bytes),
+            })}
+          </span>
+        )}
+      </p>
       <form
         id="client-limit-form"
         className="flex flex-col gap-4"

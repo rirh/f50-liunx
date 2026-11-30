@@ -69,7 +69,7 @@
       const s = consoleSession();
       document.getElementById("session-state").innerHTML = s
         ? `Signed in as <code>${s.username}</code> (console session)`
-        : `Not signed in: <a href="../#/login">sign in to the console</a> or use “Authorize”`;
+        : `Not signed in: <a href="/login">sign in to the console</a> or use “Authorize”`;
 
       // POST /<object>/<method> (virtual) -> POST /ubus {"method":"call","params":[session, object, method, body]}
       const VIRTUAL = /\/(f50\.[a-z0-9_.]+)\/([a-z0-9_]+)$/;

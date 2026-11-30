@@ -97,11 +97,11 @@ echo 1 > /proc/sys/kernel/sysrq
 # The ZTE F50 only: its modules, in their order, from the generic ramdisk segment
 MODULE_ORDER=/etc/module-order
 
-# The USB network: 192.168.77.1 (the system's lan.conf overrides it after switch_root). The
+# The early USB and rescue network: 192.168.0.1 (OpenWrt uses its LAN configuration after switch_root). The
 # gadget's MAC addresses and USB serial number go with the device's serial number and its eMMC's: two devices on one
 # computer used to have the same ones, and macOS then gave the second one no network interface at all. The serial
 # number alone was not enough: a device restored from another's backup has its androidboot.serialno too.
-NET=192.168.77
+NET=192.168.0
 # --- usb-id begin
 # usb_id BOOTARGS...: USBID (serial number-eMMC serial) and MAC (its first five bytes) from the bootloader's
 # arguments. Not from the eMMC's CID in /sys: this runs before the modules that find the eMMC, so it would come and go.
@@ -111,7 +111,8 @@ usb_id() {
     USBID=$SERIALNO
     [ -n "$EMMCID" ] && USBID=${USBID:+$USBID-}$EMMCID
     h=$(echo "$USBID" | md5sum)
-    MAC=02:50:$(echo "$h" | cut -c1-2):$(echo "$h" | cut -c3-4):${NET##*.}
+    # Keep the USB MAC stable across changes to the management subnet.
+    MAC=02:50:$(echo "$h" | cut -c1-2):$(echo "$h" | cut -c3-4):77
     # ETH_MAC: the first five bytes of the computer's side with "f50-usb net-name eth" (setup_usb_gadget). Linux
     # names a CDC or RNDIS link usb0 when its MAC is locally administered (usbnet: FLAG_POINTTOPOINT and the 0x02 bit
     # of the first byte), eth0 otherwise. Stock Android gives the computer the device's Wi-Fi address itself, so its

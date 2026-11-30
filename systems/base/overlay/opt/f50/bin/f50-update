@@ -39,7 +39,7 @@
 # boot_update). An f50-update from before that installs the new system, which brings the new f50-update: after
 # a reboot (the running system is still the old one until then), "f50-update apply" updates the boot image too.
 export PATH="$PATH:/opt/f50/bin:/opt/f50/busybox-bin:/usr/sbin:/sbin"
-REPO=${F50_REPO:-dikeckaan/mu300-linux}
+REPO=${F50_REPO:-rirh/f50-liunx}
 DISK=${F50_DISK:-/mnt/f50-disk}
 CONF=/etc/f50
 VERSION_FILE=$CONF/image-version

@@ -1,12 +1,14 @@
 //! The boot stages procd runs (`f50d boot <stage>`), the trial arming the updater asks for, and the Wi-Fi/Bluetooth
 //! firmware hotplug. They work without the daemon: they run before it, or beside it as short programs.
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::str::FromStr;
 
 use f50_core::paths::Paths;
 use f50_hw::{ArmOutcome, Hw, HwConfig, Stage, VendorDaemon, WcnEvent};
 use f50_platform::Platform;
+use f50_ubus::{Client, DEFAULT_SOCKET};
 
 fn hw() -> Hw {
     Hw::new(HwConfig::default(), Platform::new(Paths::device(), None))
@@ -60,6 +62,11 @@ pub async fn run(args: &[String]) -> ExitCode {
             }
         },
         [s] => match Stage::from_str(s) {
+            Ok(Stage::Post) => {
+                let ubus = Client::lazy(Path::new(DEFAULT_SOCKET));
+                let hw = Hw::new(HwConfig::default(), Platform::new(Paths::device(), Some(ubus)));
+                report(&hw.stage(Stage::Post).await)
+            }
             Ok(st) => report(&hw.stage(st).await),
             Err(_) => ExitCode::from(2),
         },

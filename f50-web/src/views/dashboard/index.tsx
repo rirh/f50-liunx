@@ -71,12 +71,7 @@ function Health({ s }: { s: DashboardStatus }) {
   );
 }
 
-/**
- * The device on one screen, each fact said once, with no page title (the breadcrumb names it). Left, the wider column:
- * the network card (carrier, speed, usage, signal), what the page is opened to see, and under it the device's own
- * resources. Right: the newest unread messages (only while there are any), the service list (data, hotspot, uplink, USB, messages, version: one row each, switches in place),
- * with the health and, while polling, a refresh button in its heading; then connected devices and shortcuts.
- */
+/** Network and connected devices on the left. The F50's status and controls on the right. */
 export default function DashboardPage() {
   const query = useQuery({
     queryKey: STATUS_KEY,
@@ -120,29 +115,29 @@ export default function DashboardPage() {
 
       {s ? (
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-          <div className="flex flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-4">
             <div data-reveal>
               <DeviceCard s={s} />
             </div>
             <div data-reveal>
-              <SystemCard s={s} />
-            </div>
-            <div data-reveal>
               <ProxyCard />
-            </div>
-          </div>
-          <div className="flex flex-col gap-4">
-            {s.sms?.ok && s.sms.data.unread > 0 && (
-              <UnreadSms unread={s.sms.data.unread} />
-            )}
-            <div data-reveal>
-              <ServiceList s={s} aside={aside} />
             </div>
             <div data-reveal>
               <ClientsCard
                 compact
                 wifiClients={s.wifi?.ok ? s.wifi.data.clients : undefined}
               />
+            </div>
+            {s.sms?.ok && s.sms.data.unread > 0 && (
+              <UnreadSms unread={s.sms.data.unread} />
+            )}
+          </div>
+          <div className="flex min-w-0 flex-col gap-4">
+            <div data-reveal>
+              <SystemCard s={s} />
+            </div>
+            <div data-reveal>
+              <ServiceList s={s} aside={aside} />
             </div>
             <div data-reveal>
               <Shortcuts />
@@ -154,11 +149,11 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
             <div className="flex flex-col gap-4">
               <Skeleton className="h-[430px] rounded-2xl" />
-              <Skeleton className="h-[300px] rounded-2xl" />
+              <Skeleton className="h-[200px] rounded-2xl" />
             </div>
             <div className="flex flex-col gap-4">
-              <Skeleton className="h-[580px] rounded-2xl" />
-              <Skeleton className="h-[260px] rounded-2xl" />
+              <Skeleton className="h-[245px] rounded-2xl" />
+              <Skeleton className="h-[380px] rounded-2xl" />
             </div>
           </div>
         )

@@ -132,7 +132,14 @@ export function useProbe() {
         toast.error(errorMessage(error), { id: "proxy-probe-busy" });
         return;
       }
-      setLatency((l) => ({ ...l, [id]: "fail" }));
+      const label =
+        error instanceof ApiError && error.code === "timeout"
+          ? t("proxy.node.timeout")
+          : t("proxy.toast.testFailed");
+      setLatency((l) => ({
+        ...l,
+        [id]: { label, detail: errorMessage(error) },
+      }));
     }
   };
   const probe = async (id: string) => {
@@ -141,7 +148,7 @@ export function useProbe() {
     setLatency((l) => ({ ...l, [id]: "pending" }));
     await measure(id, previous);
   };
-  // a few at a time: the router answers each with a real request through the node
+  // Use two of the daemon's three slots so a single-node test can run during a batch.
   const probeAll = async (ids: string[]) => {
     const previous = store.get(latencyAtom);
     const queue = ids.filter((id) => previous[id] !== "pending");
@@ -153,7 +160,7 @@ export function useProbe() {
       for (let id = queue.shift(); id; id = queue.shift())
         await measure(id, previous[id]);
     };
-    await Promise.all(Array.from({ length: 4 }, worker));
+    await Promise.all(Array.from({ length: 2 }, worker));
   };
   return { probe, probeAll };
 }

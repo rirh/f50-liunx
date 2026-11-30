@@ -18,6 +18,7 @@ import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
+import { useAtomValue } from "jotai";
 import { ArrowLeftIcon, CheckIcon, CopyIcon, GaugeIcon } from "lucide-react";
 import { toast } from "sonner";
 import { SelectField, TextField } from "./components/fields";
@@ -30,7 +31,7 @@ import {
 } from "./components/node-fields";
 import { PasteLink } from "./components/paste-link";
 import { ViaField } from "./components/via-field";
-import { probeNode, proxyKeys, saveNode } from "../api";
+import { proxyKeys, saveNode } from "../api";
 import { allNodes, latencyTone } from "../lib/format";
 import {
   buildLink,
@@ -45,9 +46,11 @@ import {
 import {
   useAddSubscription,
   useDeleteNode,
+  useProbe,
   useProfile,
   useSaveNode,
 } from "../queries";
+import { latencyAtom } from "../store";
 import type { InspectedNode, Profile } from "../types";
 
 type EditorType = "subscription" | Protocol;
@@ -103,9 +106,9 @@ function NodeEditor({
   const [subName, setSubName] = useState("");
   const [via, setVia] = useState(existing?.via ?? "");
   const [copied, setCopied] = useState(false);
-  const [latency, setLatency] = useState<number | "pending" | "fail" | null>(
-    null,
-  );
+  const { probe } = useProbe();
+  const latencies = useAtomValue(latencyAtom);
+  const latency = existing ? latencies[existing.id] : undefined;
   const save = useSaveNode();
   const subscribe = useAddSubscription();
   const remove = useDeleteNode();
@@ -222,16 +225,6 @@ function NodeEditor({
       toast.success(t("proxy.node.copied"));
     } catch (e) {
       toast.error(t("proxy.node.copyFailed"), { description: errorMessage(e) });
-    }
-  };
-
-  const test = async () => {
-    if (!existing) return;
-    setLatency("pending");
-    try {
-      setLatency((await probeNode(existing.id)).ms);
-    } catch {
-      setLatency("fail");
     }
   };
 
@@ -464,7 +457,7 @@ function NodeEditor({
                       size="sm"
                       disabled={latency === "pending" || !!existing.problem}
                       aria-busy={latency === "pending"}
-                      onClick={() => void test()}
+                      onClick={() => void probe(existing.id)}
                     >
                       <GaugeIcon data-icon="inline-start" />
                       {t("proxy.node.test")}
@@ -476,9 +469,9 @@ function NodeEditor({
                         {latency} ms
                       </span>
                     )}
-                    {latency === "fail" && (
+                    {typeof latency === "object" && (
                       <span className="text-sm text-destructive">
-                        {t("proxy.node.timeout")}
+                        {latency.detail}
                       </span>
                     )}
                     <Button

@@ -563,7 +563,7 @@ class Device(unittest.TestCase):
     def test_f50_only(self):
         self.assertNotIn('linux-modules/$DEVICE', INIT)
         self.assertIn('\nMODULE_ORDER=/etc/module-order\n', INIT)
-        self.assertIn('\nNET=192.168.77\n', INIT)
+        self.assertIn('\nNET=192.168.0\n', INIT)
         self.assertIn('    echo f50 > /run/f50/device\n', INIT)
         for word in ('u30air', 'v50', 'charger_policy_service', 'f50-device', 'lib/systemd/systemd'):
             self.assertNotIn(word, INIT)
@@ -577,7 +577,7 @@ class UsbId(ShellTest):
         self.assertIsNotNone(m, 'boot/init has no usb-id block')
         return m.group(1)
 
-    def ident(self, shell, bootargs, cids=(), net='192.168.77'):
+    def ident(self, shell, bootargs, cids=()):
         b = self.tmp / 'bootargs'
         b.write_bytes(bootargs.encode() + b'\0')
         s = self.tmp / 'sys'
@@ -587,7 +587,7 @@ class UsbId(ShellTest):
             d.mkdir(exist_ok=True)
             (d / 'type').write_text(kind + '\n')
             (d / 'cid').write_text(cid + '\n')
-        code = f'NET={net}; F50_SYS={s}\n' + self.functions() + f'\nusb_id {self.tmp}/none {b}\necho "$USBID $MAC"'
+        code = f'F50_SYS={s}\n' + self.functions() + f'\nusb_id {self.tmp}/none {b}\necho "$USBID $MAC"'
         return self.sh(shell, code).stdout.strip()
 
     @staticmethod
@@ -604,7 +604,7 @@ class UsbId(ShellTest):
     def eth(self, shell, bootargs):
         b = self.tmp / 'bootargs'
         b.write_bytes(bootargs.encode() + b'\0')
-        code = 'NET=192.168.77\n' + self.functions() + f'\nusb_id {self.tmp}/none {b}\necho "$ETH_MAC"'
+        code = self.functions() + f'\nusb_id {self.tmp}/none {b}\necho "$ETH_MAC"'
         return self.sh(shell, code).stdout.strip()
 
     def test_eth_mac_takes_the_wifi_vendor_block(self):
@@ -735,7 +735,7 @@ class GadgetHarness(ShellTest):
                 # ip link add/del: the netdev comes and goes as the kernel's would
                 'ip() { echo "ip $*" >> "$T/log"; case "$1 $2" in "link add") command mkdir -p "$T/net/$3/bridge" ;;\n'
                 '    "link del") command rm -rf "$T/net/$3" ;; esac; return 0; }\n'
-                f'MAC=02:00:00:00:00 ETH_MAC=5c:7d:ae:00:00 NET=192.168.77 T={self.tmp} NO_RNDIS={"1" if no_rndis else ""}\n' + (f'F50_USBNET="{usbnet}"\n' if usbnet is not None else '')
+                f'MAC=02:00:00:00:00 ETH_MAC=5c:7d:ae:00:00 NET=192.168.0 T={self.tmp} NO_RNDIS={"1" if no_rndis else ""}\n' + (f'F50_USBNET="{usbnet}"\n' if usbnet is not None else '')
                 + body + '\nsetup_usb_gadget\n' + then)
         r = self.sh(shell, code)
         self.assertEqual(0, r.returncode, r.stderr)
@@ -1045,11 +1045,11 @@ class EarlyDhcp(GadgetHarness):
             self.netdevs('usb0')
             self.build(shell, None)
             conf = self.conf()
-            for line in ('start 192.168.77.200', 'end 192.168.77.200', 'interface usb0', 'option router 192.168.77.1',
+            for line in ('start 192.168.0.200', 'end 192.168.0.200', 'interface usb0', 'option router 192.168.0.1',
                          'option subnet 255.255.255.0', 'option lease 120'):
                 self.assertIn(line + '\n', conf)
             self.assertNotIn('3600', conf)
-            self.assertIn('ifconfig usb0 192.168.77.1 netmask 255.255.255.0 up', (self.tmp / 'log').read_text())
+            self.assertIn('ifconfig usb0 192.168.0.1 netmask 255.255.255.0 up', (self.tmp / 'log').read_text())
             self.assertEqual(['udhcpd -f ' + str(self.tmp / 'run' / 'udhcpd-usb0.conf')], self.starts())
             self.assertEqual('02:00:00:00:00:02', (self.tmp / 'run' / 'f50-usb-host-mac').read_text().strip())
             self.assertTrue((self.tmp / 'run' / 'udhcpd-usb0.pid').read_text().strip().isdigit())
@@ -1060,7 +1060,7 @@ class EarlyDhcp(GadgetHarness):
             self.netdevs('rndis0')
             self.build(shell, 'rndis')
             self.assertIn('interface rndis0\n', self.conf())
-            self.assertIn('ifconfig rndis0 192.168.77.1 netmask 255.255.255.0 up', (self.tmp / 'log').read_text())
+            self.assertIn('ifconfig rndis0 192.168.0.1 netmask 255.255.255.0 up', (self.tmp / 'log').read_text())
             self.assertEqual('02:00:00:00:00:04', (self.tmp / 'run' / 'f50-usb-host-mac').read_text().strip())
             self.tearDown(); self.setUp()
 
@@ -1099,9 +1099,9 @@ class EarlyDhcp(GadgetHarness):
             self.assertIn('ip link add usbbr type bridge', log)
             self.assertIn('ip link set usb0 master usbbr', log)
             self.assertIn('ip link set rndis0 master usbbr', log)
-            self.assertIn('ifconfig usbbr 192.168.77.1 netmask 255.255.255.0 up', log)
-            self.assertNotIn('ifconfig usb0 192.168.77.1', log)
-            self.assertNotIn('ifconfig rndis0 192.168.77.1', log)
+            self.assertIn('ifconfig usbbr 192.168.0.1 netmask 255.255.255.0 up', log)
+            self.assertNotIn('ifconfig usb0 192.168.0.1', log)
+            self.assertNotIn('ifconfig rndis0 192.168.0.1', log)
             self.assertIn('interface usbbr\n', self.conf())
             self.assertEqual('02:00:00:00:00:02', (self.tmp / 'run' / 'f50-usb-host-mac').read_text().strip())
             self.tearDown(); self.setUp()

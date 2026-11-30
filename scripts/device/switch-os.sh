@@ -25,7 +25,7 @@ linux_default() {
 
 if [ "$TARGET" = openwrt ]; then
     [ -x "$TOP/work/busybox" ] || die 'work/busybox is missing; use the checkout that built the installed F50 image.'
-    set -- --prepare-root --ip "${F50_IP:-192.168.0.1}"
+    set -- --for-switch --ip "${F50_IP:-192.168.0.1}"
     [ -z "${F50_SERIAL:-}" ] || set -- "$@" --serial "$F50_SERIAL"
     "$PYTHON" "$TOP/scripts/device/f50-enable-adb.py" "$@"
 fi
@@ -73,7 +73,9 @@ while [ "$n" -lt 180 ]; do
         export ANDROID_SERIAL
         if adb shell 'test -f /etc/openwrt_release && test -x /usr/sbin/f50d && test -s /run/f50/misc-bc-linux-trial.bin' </dev/null 2>/dev/null; then
             linux_default
-            echo 'OpenWrt is running and is the default boot: http://192.168.77.1/f50/'
+            ip=$(adb shell 'uci -q get network.lan.ipaddr' </dev/null 2>/dev/null | tr -d '\r')
+            ip=${ip:-192.168.0.1}
+            echo "OpenWrt is running and is the default boot: http://${ip%%/*}/"
             exit 0
         fi
     fi

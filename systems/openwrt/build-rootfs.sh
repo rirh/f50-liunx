@@ -2,8 +2,7 @@
 # Build the ZTE F50's OpenWrt rootfs tarball (runs on the host; needs Docker with arm64 support, and Rust for f50d).
 #   systems/openwrt/build-rootfs.sh [OUT.tar.gz]   (default f50-openwrt-<version>-rootfs.tar.gz)
 # An absolute output path writes outside systems/openwrt. F50_REUSE_BUILD=1 reuses an image with matching local inputs.
-# OUT is written into systems/openwrt/ under its base name. One image: OpenWrt's release for the 5.4 vendor kernel,
-# with f50d (the device daemon, f50d/) and the web console (f50-web, /www/f50), installed by f50d/openwrt/install.sh.
+# OUT is written into systems/openwrt/ under its base name. The image carries f50d and the web console (/www).
 # Inputs (all optional except modules), under F50_INPUTS (default: the checkout):
 #   out/modules/*.ko  out/modules.builtin*  firmware/  android-subset/  android-gpu-subset/
 #   device-tools/logdw/logdw  device-tools/bt-init/f50-bt-init  device-tools/keys/f50-keys  device-tools/gpu/cltest  busybox (static, full)
@@ -129,7 +128,7 @@ if [ "${F50_PROXY:-1}" != 0 ]; then
     fi
     set -- "$@" -v "$F50_PROXY_BIN":/in/f50-proxy:ro
 fi
-# the web console (f50-web's build, `make web`), served as /www/f50; F50_WEB= builds the image without it
+# the web console (f50-web's build, `make web`), served from /www; F50_WEB= builds the image without it
 F50_WEB=${F50_WEB-$TOP/f50-web/dist}
 if [ -n "$F50_WEB" ]; then
     [ -f "$F50_WEB/index.html" ] || { echo "no web console build in $F50_WEB (make web; F50_WEB= builds without it)" >&2; exit 1; }

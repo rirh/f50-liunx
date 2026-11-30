@@ -30,7 +30,11 @@ class NoCallAudio(ExtrasBase):
         text = (TOP / 'kernel/vendor/f50-linux.fragment').read_text()
         self.assertNotIn('CONFIG_OF_RESERVED_MEM_ADD=', text)
         self.assertNotIn('CONFIG_SND_SOC_SPRD=m', text)
-        self.assertFalse(UP.exists())
+        for pattern in ('*audio*.patch', 'of-reserved-mem-add.patch'):
+            self.assertEqual(list(UP.rglob(pattern)), [], pattern)
+        mainline_build = UP / 'build.sh'
+        if mainline_build.is_file():
+            self.assertNotIn('of-reserved-mem-add', mainline_build.read_text())
         self.assertFalse((TOP / 'kernel/vendor/patches/of-reserved-mem-add.patch').exists())
         self.assertNotIn('of-reserved-mem-add', (TOP / 'kernel/vendor/build-all.sh').read_text())
         # External USB sound cards are independent of the removed DSP stack.

@@ -15,7 +15,7 @@ set -eu
 D=${1:?usage: scripts/release/make-diffs.sh DIR TAG}
 TAG=${2:?usage: scripts/release/make-diffs.sh DIR TAG}
 TOP=$(cd "$(dirname "$0")/../.." && pwd)
-REPO=${F50_REPO:-dikeckaan/mu300-linux}
+REPO=${F50_REPO:-rirh/f50-liunx}
 N=${F50_DIFF_BASES:-5}
 case $N in ''|*[!0-9]*) echo "F50_DIFF_BASES=$N is not a number" >&2; exit 1 ;; esac
 [ "$N" -gt 0 ] || { echo "no diffs (F50_DIFF_BASES=0)"; exit 0; }

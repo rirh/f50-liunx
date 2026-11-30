@@ -37,6 +37,7 @@ export const NodeRow = memo(function NodeRow({
   onProbe: (id: string) => void;
 }) {
   const bad = Boolean(node.problem);
+  const failure = typeof latency === "object" ? latency : undefined;
   const select = () => !bad && !disabled && !selected && onSelect(node.id);
   return (
     <div
@@ -47,6 +48,7 @@ export const NodeRow = memo(function NodeRow({
       aria-disabled={bad || disabled}
       onClick={select}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           select();
@@ -88,6 +90,9 @@ export const NodeRow = memo(function NodeRow({
             variant="ghost"
             size="xs"
             aria-label={t("proxy.node.probe", { name: node.name })}
+            aria-busy={latency === "pending"}
+            disabled={latency === "pending"}
+            title={failure?.detail}
             onClick={(e) => {
               e.stopPropagation();
               onProbe(node.id);
@@ -96,15 +101,15 @@ export const NodeRow = memo(function NodeRow({
               "-mr-1.5 ml-auto h-6 shrink-0 px-1.5 text-xs font-medium tabular-nums",
               typeof latency === "number"
                 ? latencyTone(latency)
-                : latency === "fail"
+                : failure
                   ? "text-destructive"
                   : "text-muted-foreground",
             )}
           >
             {latency === "pending" ? (
               <SweepShine>{t("proxy.node.testing")}</SweepShine>
-            ) : latency === "fail" ? (
-              t("proxy.node.timeout")
+            ) : failure ? (
+              failure.label
             ) : typeof latency === "number" ? (
               <span
                 key={latency}

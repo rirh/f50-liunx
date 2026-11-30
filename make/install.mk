@@ -11,9 +11,15 @@ WITH_USB = adb=$$(./install.sh --adb-path 2>/dev/null) && export PATH="$${adb%/*
 	serial=$$(adb $(if $(F50_SERIAL),-s "$(F50_SERIAL)",-d) get-serialno 2>/dev/null) && \
 	case $$serial in F50LINUX*|'') ;; *) export ANDROID_SERIAL="$$serial" ;; esac &&
 
-# The installer builds everything here, nothing downloaded from another project: the kernel of out/ (make kernel),
-# OpenWrt's own rootfs with f50d and the web console (systems/openwrt/build-rootfs.sh, docker), Android's vendor files
-# from this device. It installs OpenWrt on the 5.4 kernel, the only system and kernel it knows.
+# The installer uses the local kernel build and builds OpenWrt with f50d, the web console, and Android vendor files
+# from this device. Only the vendor kernel has an installation path.
+KERNEL ?= 5.4
+
+ifneq ($(filter install install-check,$(MAKECMDGOALS)),)
+ifneq ($(KERNEL),5.4)
+$(error The F50 installer supports the 5.4 vendor kernel. make kernel-mainline builds reference artifacts for porting)
+endif
+endif
 
 adb:
 	$(ADB_ENABLE)
@@ -36,14 +42,15 @@ _probe-adb:
 # make install owns the f50d and proxy builds (build, above); build-rootfs.sh takes them as built (F50_PREBUILT=1).
 # Order: the builds, then Android is prepared, then the installer - never side by side under make -j.
 install: build
-	@[ -f out/Image ] && ls out/modules/*.ko >/dev/null 2>&1 || { echo "no kernel in out/: run make kernel first" >&2; exit 1; }
+	@out="$${F50_KERNEL_OUT:-out}"; test -f "$$out/Image" && ls "$$out"/modules/*.ko >/dev/null 2>&1 || \
+	    { echo "no vendor kernel in $$out: run make kernel first" >&2; exit 1; }
 	@$(MAKE) --no-print-directory _prepare-adb
-	@$(WITH_USB) F50_PREBUILT=1 ./install.sh $(INSTALL_ARGS)
+	@$(WITH_USB) F50_KERNEL="$(KERNEL)" F50_PREBUILT=1 ./install.sh $(INSTALL_ARGS)
 
 # Read only, as documented: the probe, then install.sh --check (which writes nothing, its USB functions included).
 # Without a root shell it says so and stops; make adb-root prepares one.
 install-check: _probe-adb
-	@$(WITH_USB) ANDROID_SERIAL="$$serial" ./install.sh --check
+	@$(WITH_USB) ANDROID_SERIAL="$$serial" F50_KERNEL="$(KERNEL)" ./install.sh --check
 
 uninstall: _prepare-adb
 	@$(WITH_USB) ./uninstall.sh

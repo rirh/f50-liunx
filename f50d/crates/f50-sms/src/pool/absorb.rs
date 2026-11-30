@@ -171,10 +171,8 @@ impl State {
                 }
             })
             .collect();
-        let mut overlapping = candidates
-            .iter()
-            .copied()
-            .filter(|m| m.part_ids.iter().any(|p| incoming.part_ids.contains(p)));
+        let mut overlapping =
+            candidates.iter().copied().filter(|m| m.part_ids.iter().any(|p| incoming.part_ids.contains(p)));
         let old = match (overlapping.next(), overlapping.next(), candidates.as_slice()) {
             (Some(m), None, _) => m,
             (None, None, [m]) => *m,
@@ -230,12 +228,8 @@ impl State {
 
         let mut known: HashSet<String> = self.msgs.values().map(|m| m.fingerprint.clone()).collect();
         let dead: HashSet<&str> = self.tombs.iter().map(String::as_str).collect();
-        let mut pooled_parts: HashSet<String> = self
-            .msgs
-            .values()
-            .flat_map(|m| m.part_ids.iter().cloned())
-            .chain(self.tombs.iter().cloned())
-            .collect();
+        let mut pooled_parts: HashSet<String> =
+            self.msgs.values().flat_map(|m| m.part_ids.iter().cloned()).chain(self.tombs.iter().cloned()).collect();
         let mut new = Vec::new();
         let mut done: Vec<String> = undecodable;
         let mut waiting = 0;

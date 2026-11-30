@@ -19,11 +19,11 @@
 # VID/PID/bcdDevice, and adbd's ask for WinUSB for its interface, as Android's do. The MS OS descriptors are on in the
 # NCM/ECM configuration too while adb is there (boot/init has them for RNDIS only).
 # Authentication (f50-usb adb auth open|keys, /etc/f50/adb_auth), handed to adbd as F50_ADB_AUTH when it starts:
-#   open  the default (the owner's decision of 2026-10-13, FINDINGS 70): adbd accepts every computer, no key asked.
+#   open  when explicitly configured, adbd accepts every computer, no key asked.
 #         Anyone who can plug a cable into the device gets a root shell without a password, whatever passwords are
 #         set. A browser (WebUSB) or a GUI makes its own adb key, which nobody could have put on the device first.
-#   keys  only the keys listed in /etc/f50/adb_keys or /root/.android/adb_keys (f50-usb adb key) get in, with a
-#         root shell; every other computer sees "unauthorized".
+#   keys  the default. Only the keys listed in /etc/f50/adb_keys or /root/.android/adb_keys (f50-usb adb key) get
+#         a root shell. Every other computer sees "unauthorized".
 # A device set up before open existed keeps keys, and open is only ever read from a state that is whole: see
 # auth_read. adbd itself has no listener but USB in either mode (device-tools/adbd: no TCP, no vsock).
 export PATH="$PATH:/opt/f50/bin:/opt/f50/busybox-bin:/usr/sbin:/sbin"
@@ -93,9 +93,8 @@ adb_on() {
 adb_damaged() { there "$CONF" && case $(cat "$CONF" 2>/dev/null) in on|off) false ;; esac; }
 has_keys() { grep -qs '^QAAAA' "$KEYS" "$ROOT_KEYS"; }
 # auth_read: MODE=open|keys, and WHY when it is keys although nobody wrote "keys".
-# open is one of two things and nothing else: "open" in a whole /etc/f50/adb_auth, or no state at all in a
-# directory that is root's. Keys is everything else:
-#   - "keys" in adb_auth
+# "open" in a trusted /etc/f50/adb_auth permits every computer. Keys is everything else:
+#   - "keys" in adb_auth, or no saved mode
 #   - an adb_auth that is empty, unreadable, a symlink, writable by others, or says anything else
 #   - no adb_auth on a device where adb was set up under v2026.10.20-23, when adb was keys only: "on" (or anything
 #     but "off") in /etc/f50/adb, or a key authorised. f50-usb writes adb_auth with every "adb on", "off", "key"
@@ -116,7 +115,7 @@ auth_read() {
     elif there "$CONF" && [ "$(cat "$CONF" 2>/dev/null)" != off ]; then
         WHY="adb was turned on when it took keys only (no $AUTH_CONF)"
     elif has_keys; then WHY="a key was authorised when adb took keys only (no $AUTH_CONF)"
-    else MODE=open; fi
+    fi
     return 0
 }
 auth_mode() { auth_read; echo "$MODE"; }
