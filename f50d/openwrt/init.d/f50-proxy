@@ -1,5 +1,5 @@
 #!/bin/sh /etc/rc.common
-# f50-proxy: the proxy engine (One Node's client core, one-node/app/client, built for the F50: Xray-core with
+# f50-proxy: the proxy engine (One Node's client core, one-node/app/client, built for the F50: One Core with
 # One Node's split routing), idle until f50d sends it a start request over its loopback API. After f50d (19): f50d writes the API token (/etc/f50d/proxy/token) at its start; without
 # the token (the first boot, before f50d got there) the service is skipped and f50d starts it once it has written
 # the token. f50d also removes the interception whenever this engine does not answer (f50-proxy/DESIGN.md).
@@ -23,7 +23,7 @@ start_service() {
 		--local-socks-listen 0.0.0.0 --local-socks-mark 255
 	procd_set_param respawn 3600 5 0
 	# --info-stdout: status and notes on stdout (daemon.info), trouble on stderr (daemon.err); --cache-dir keeps the
-	# rule catalogue's sets across boots; --probe-limit: at most 3 throwaway Xray instances for delay tests at once;
+	# rule catalogue's sets across boots; --probe-limit: at most 3 concurrent delay tests at once;
 	# --link-key: this router's OnLink device key (created at the first start, 0600), sent with subscription
 	# downloads so the gateway serves onlink lines (bound to this device at its first download)
 	# --local-socks-*: the nodes' 本地 SOCKS5 ports listen on every address (fw4 rejects WAN input, so only the LAN

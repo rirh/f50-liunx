@@ -173,7 +173,7 @@ Proxy and split routing through the engine `/opt/f50/bin/f50-proxy` (its own pro
 URLs and pasted text are secret fields. Engine errors come back as `failed` with the engine's message.
 
 - **status** (read) — The proxy's state, node, traffic counters and groups. Also the live topic `proxy` (2 s).
-  - returns `{enabled, state ("off"|"starting"|"running"|"error"), error|null, routing, config, node: {id, name}|null, since|null, up, down, mem, xray|null, engine|null, intercept_router, groups: [GroupStatus], health|null}`; `GroupStatus` `{name, type, selected, nodes: [{name, delay_ms|null, alive}]}` (the engine's while running, else from the active config's last check).
+  - returns `{enabled, state ("off"|"starting"|"running"|"error"), error|null, routing, config, node: {id, name}|null, since|null, up, down, mem, engine|null, intercept_router, groups: [GroupStatus], health|null}`; `GroupStatus` `{name, type, selected, nodes: [{name, delay_ms|null, alive}]}` (the engine's while running, else from the active config's last check).
 - **profile** (write) — The whole profile: subscriptions, nodes, configs and settings.
   - returns `{enabled, routing, selected, subscriptions: [{id, name, url, title, usage, updated_at, error, nodes}], local_nodes, configs (configs[0] the built-in "default"), active_config, group_selections, settings}`.
 - **set** (write) — Turns the proxy on or off, or changes its routing, node or config; applies at once.

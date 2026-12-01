@@ -1,6 +1,6 @@
 //! Proxy and split routing (代理与分流) on the F50 (`f50.proxy`), against the contract `f50-proxy/DESIGN.md` §2.
 //!
-//! The engine (`/opt/f50/bin/f50-proxy`, Xray-core with one-node's rules, its own procd service) does the
+//! The engine (`/opt/f50/bin/f50-proxy`, One Core with one-node's rules, its own procd service) does the
 //! proxying; this crate takes the role one-node's Tauri shell (`pc/src-tauri`) has on a PC:
 //!
 //! - `client`: the engine's loopback API (HTTP/1.1 over a `TcpStream`, Bearer token) and the token file;

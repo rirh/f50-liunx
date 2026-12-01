@@ -207,7 +207,7 @@ mod tests {
     use crate::profile::Subscription;
 
     pub(crate) fn node(id: &str, name: &str) -> Node {
-        Node { id: id.into(), name: name.into(), link: format!("vless://{id}"), ..Node::default() }
+        Node { id: id.into(), name: name.into(), link: format!("onlink://{id}"), ..Node::default() }
     }
 
     fn profile() -> Profile {
@@ -241,12 +241,12 @@ mod tests {
         p.subscriptions[0].nodes[0].via = Some("L1".into());
         p.local_nodes[0].via = Some("s1-2".into());
         let hk = p.node("s1-1").expect("hk").clone();
-        assert_eq!(via_links(&p, &hk).expect("chain"), ["vless://L1", "vless://s1-2"]);
+        assert_eq!(via_links(&p, &hk).expect("chain"), ["onlink://L1", "onlink://s1-2"]);
 
         p.subscriptions[0].nodes[1].via = Some("s1-1".into());
         let e = via_links(&p, &hk).expect_err("loop");
         assert!(e.message().contains("loop"), "{e}");
-        assert!(named_nodes(&p).iter().all(|n| n["link"] != "vless://s1-1"), "a broken chain leaves its node out");
+        assert!(named_nodes(&p).iter().all(|n| n["link"] != "onlink://s1-1"), "a broken chain leaves its node out");
 
         p.subscriptions[0].nodes[1].via = None;
         p.subscriptions[0].nodes[1].problem = Some("unsupported".into());
@@ -289,7 +289,7 @@ mod tests {
         assert_eq!(entries.len(), 3);
         assert_eq!(
             entries[2],
-            json!({"id": "L1", "name": "home", "link": "vless://L1", "via": ["vless://s1-1"], "port": 1082})
+            json!({"id": "L1", "name": "home", "link": "onlink://L1", "via": ["onlink://s1-1"], "port": 1082})
         );
 
         replace_subscription_nodes(&mut p, 0, vec![node("0", "US"), node("1", "HK"), node("2", "HK")]);

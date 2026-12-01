@@ -1,15 +1,14 @@
 # f50-proxy
 
 The proxy engine (代理与分流) of the ZTE F50 on OpenWrt is **One Node's client core** — `one-node/app/client`
-(`/Users/zh/Documents/workspaces/voh/one/one-node`), the same Go program the One Node PC and phone apps run: Xray-core
-as a library, routed by One Node's own rule engine (sing-box rule semantics). This directory only builds it for the
+(`/Users/zh/Documents/workspaces/voh/one/one-node`), the same native Go engine used by the One Node desktop and phone apps. It supports OnLink, AnyTLS and Hysteria2. This directory only builds it for the
 router; f50d's `f50-proxy` crate drives it over a token-protected loopback API. The contract between engine, f50d and
 the web pages is [DESIGN.md](DESIGN.md); §1 is the engine.
 
 ## Build
 
 ```sh
-make device    # dist/f50-proxy-linux-arm64: CGO_ENABLED=0 GOOS=linux GOARCH=arm64, -trimpath -s -w (~30 MB)
+make device    # dist/f50-proxy-linux-arm64: CGO_ENABLED=0 GOOS=linux GOARCH=arm64, -trimpath -s -w
 make build     # host binary dist/f50-proxy, for `check` and trying the API locally
 make test      # the client core's go vet + go test ./... (the tests bind loopback ports)
 make device VERSION=0.2.0             # stamps the release (default 0.1.0)
@@ -29,8 +28,8 @@ On OpenWrt the core tells subscription gateways `X-Device-OS: OpenWrt`, `X-Ver-O
 
 What the router needs from the core — `mode: "gateway"` (tproxy inbound, SO_MARK on every socket, bootstrap DNS),
 `Conn.source`, the rule-set disk cache, the probe cap, the raw ICMP fallback, the info/trouble log split — lives in
-one-node (`internal/xrayconf`, `internal/netmark`, `internal/engine`, …); DESIGN.md §1 lists it. Change the engine
-there, not here.
+one-node (`internal/nativegateway`, `internal/netmark`, `internal/engine`, …); DESIGN.md §1 lists it. Change the engine
+in the shared client.
 
 ## On the device
 
@@ -48,14 +47,19 @@ every address, so LAN and USB devices can use them as their proxy (fw4 rejects i
 their node connections carry the gateway mark so the interception of the router's own traffic never catches them.
 
 `--link-key` is the router's OnLink device key (P-256, created at the first start, 0600). The engine sends its
-public half with subscription downloads (`X-Link-Key`); the gateway binds it to this device at the first download and
-then serves `onlink://` lines (VLESS without a user, TCP + REALITY/TLS). The binding is for good: a lost key
-means the provider has to remove the device before a new one is accepted, so `/etc/f50d` survives updates.
+public half with subscription downloads (`X-Link-Key`); after the account approves this device the gateway serves `onlink://` lines for OnLink over TCP + REALITY/TLS. The binding is for good: a lost key means the
+provider has to remove the device before a new one is accepted, so `/etc/f50d` survives updates.
+
+For sequential reuse, build `f50-proxy` from matching One Node `app` and `core` revisions that include the feature.
+Update both checkout pins in [the firmware release workflow](../.github/workflows/release.yml) once those revisions
+are published. For a device already running OpenWrt, `make deploy-proxy ONE_NODE=/path/to/one-node` updates just the
+proxy service and binary. Keep `/etc/f50d/proxy/link.key` so the existing subscription device stays authorized.
+
+Refresh the subscription after updating the binary. The shared core advertises `onlink-long-flow`, `onlink-warm` and `onlink-bulk-reuse`. The gateway adds `warm=1` and `bulkReuse=1` when the node advertises the corresponding capability. The native client applies bulk reuse on higher-latency TCP connections.
 
 f50d writes the token file (0600) before the service starts. The engine is idle until f50d sends `/v1/start` with
 `mode: "gateway"`; f50d then installs the nftables table `inet f50_proxy` and the fwmark-1 policy route that bring
 LAN (and optionally the router's own) traffic to the tproxy port, and removes them before `/v1/stop`. The engine
 needs root (`CAP_NET_ADMIN` for `IP_TRANSPARENT` and `SO_MARK`). `--log` writes `core-<date>.log`, seven days kept.
 
-`f50-proxy check --links file --mode proxy` starts every link of a file in turn and fetches through the mixed port;
-`f50-proxy testserver` runs a loopback REALITY node; `f50-proxy version` prints the product token and Xray's version.
+`f50-proxy check --links file --mode proxy` checks the links in a file. `f50-proxy version` prints the product token and `engine=one-core`.

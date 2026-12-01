@@ -345,13 +345,13 @@ mod tests {
         assert!(validate(SUB_ADD, &json!({"url": "https://sub.example.com/s?token=a&b=1", "name": "机场"})).is_ok());
         assert!(validate(SUB_ADD, &json!({"url": "https://x y"})).is_err());
         assert!(validate(SUB_UPDATE, &json!({"id": "all"})).is_ok());
-        assert!(validate(NODE_SAVE, &json!({"link": "vless://u@h:443?x=1#香港", "via": ""})).is_ok());
+        assert!(validate(NODE_SAVE, &json!({"link": "onlink://h:443?security=tls#香港", "via": ""})).is_ok());
         assert!(validate(NODE_SAVE, &json!({"link": "a\nb"})).is_err());
         assert!(validate(NODE_DELETE, &json!({"id": "s1-1"})).is_err());
         assert!(validate(LOCAL_SOCKS_SET, &json!({"id": "s1-2", "enabled": true, "port": 1080})).is_ok());
         assert!(validate(LOCAL_SOCKS_SET, &json!({"id": "L1", "enabled": false})).is_ok());
         assert!(validate(LOCAL_SOCKS_SET, &json!({"id": "L1", "enabled": true, "port": 80})).is_err());
-        assert!(validate(NODE_INSPECT, &json!({"text": "ss://a\nvmess://b"})).is_ok());
+        assert!(validate(NODE_INSPECT, &json!({"text": "anytls://pw@a:443\nhy2://pw@b"})).is_ok());
         assert!(validate(CONFIG_SAVE, &json!({"name": "mine", "text": "{\n}", "url": ""})).is_ok());
         assert!(validate(CONN_CLOSE, &json!({"id": 0})).is_ok());
         assert!(validate(LOGS, &json!({"epoch": "abc123", "after": 5})).is_ok());

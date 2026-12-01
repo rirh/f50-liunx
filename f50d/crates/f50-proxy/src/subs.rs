@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn fetched_subscriptions() {
         let data = json!({
-            "nodes": [{"id": "0", "name": "HK", "link": "vless://a"}, {"id": "1", "name": "x"}],
+            "nodes": [{"id": "0", "name": "HK", "link": "onlink://a"}, {"id": "1", "name": "x"}],
             "title": " 机场 ",
             "usage": {"upload": 1, "download": 2, "total": 10, "expire": 0},
         });
@@ -240,7 +240,7 @@ mod tests {
         assert_eq!(f.nodes.len(), 1, "a node without a link is dropped");
         assert_eq!(f.title.as_deref(), Some("机场"));
         assert_eq!(f.usage.map(|u| u.total), Some(10));
-        let f = parse_fetched(&json!({"nodes": [{"link": "ss://x"}], "usage": null})).expect("fetched");
+        let f = parse_fetched(&json!({"nodes": [{"link": "anytls://pw@x:443"}], "usage": null})).expect("fetched");
         assert_eq!(f.usage, None);
         assert!(parse_fetched(&json!({"nodes": []})).is_err());
     }

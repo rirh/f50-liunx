@@ -357,8 +357,8 @@ mod tests {
             "selected": "s1-9",
             "active_config": "c7",
             "subscriptions": [{"id": "s1", "name": "机场", "url": "https://x/sub", "nodes": [
-                {"id": "s1-1", "name": "HK", "link": "vless://a", "port": 443},
-                {"id": "s1-2", "name": "HK", "link": "vless://b", "problem": "bad"}
+                {"id": "s1-1", "name": "HK", "link": "onlink://a", "port": 443},
+                {"id": "s1-2", "name": "HK", "link": "onlink://b", "problem": "bad"}
             ]}],
             "configs": [{"id": "default", "text": "old"}, {"id": "c1", "name": "mine", "text": "{}"}],
             "group_selections": {"c1": {"g": "HK"}, "gone": {"g": "x"}},
@@ -389,8 +389,8 @@ mod tests {
 
     #[test]
     fn engine_nodes_lose_their_position_id() {
-        let v = json!({"id": "0", "name": "a", "kind": "reality", "protocol": "vless", "server": "h", "port": 443,
-            "link": "vless://x", "summary": "VLESS", "problem": "", "warnings": ["w"]});
+        let v = json!({"id": "0", "name": "a", "kind": "link", "protocol": "onlink", "server": "h", "port": 443,
+            "link": "onlink://x", "summary": "ONLINK / TLS / TCP", "problem": "", "warnings": ["w"]});
         let n = Node::from_engine(&v).expect("node");
         assert_eq!(n.problem, None);
         assert_eq!(n.warnings, ["w"]);

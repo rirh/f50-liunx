@@ -1,7 +1,7 @@
 //! Delay probes through the engine (`POST /v1/probe`), shared by every caller: a node's own test, a group test and
 //! the supervisor's failover.
 //!
-//! A `url` probe makes the engine start a temporary Xray instance for that one request (`f50-proxy`'s
+//! A `url` probe makes the engine start a temporary node connection for that one request (`f50-proxy`'s
 //! `internal/probe`), so a group of 40 members tested at once meant 40 instances on a 512 MiB router. Here:
 //!
 //! - at most [`PROBE_CONCURRENCY`] probes are with the engine at a time, whoever asked (the rest wait their turn);
@@ -20,7 +20,7 @@ use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore};
 use crate::client::Engine;
 use crate::request::PROBE_TIMEOUT_MS;
 
-/// Probes with the engine at once, across every caller. Small: each `url` probe is a temporary Xray instance.
+/// Probes with the engine at once, across every caller. Small: each `url` probe is a temporary node connection.
 pub(crate) const PROBE_CONCURRENCY: usize = 3;
 /// An idle group leaves one slot available for a node test or failover.
 pub(crate) const GROUP_PROBE_CONCURRENCY: usize = PROBE_CONCURRENCY - 1;

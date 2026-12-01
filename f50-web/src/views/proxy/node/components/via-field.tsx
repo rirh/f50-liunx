@@ -29,7 +29,7 @@ function reaches(all: ProxyNode[], node: ProxyNode, id: string) {
 
 /**
  * 前置代理 (one-node's `via-page.tsx` as a picker): the node this one connects through. Left out: the node itself,
- * broken nodes, nodes whose own chain comes back here, and for Hysteria2 (UDP) HTTP proxies, which carry no UDP.
+ * broken nodes, nodes whose own chain comes back here, and all front nodes for Hysteria2 (direct UDP).
  */
 export function ViaField({
   profile,
@@ -50,7 +50,7 @@ export function ViaField({
     n.id !== id &&
     !n.problem &&
     !(id && reaches(all, n, id)) &&
-    !(protocol === "hysteria2" && n.kind === "http");
+    protocol !== "hysteria2";
   const sections = [
     { key: "local", title: t("proxy.nodes.local"), nodes: profile.local_nodes },
     ...profile.subscriptions.map((s) => ({

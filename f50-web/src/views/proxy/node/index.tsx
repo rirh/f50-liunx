@@ -27,7 +27,6 @@ import {
   CredentialFields,
   SecurityFields,
   type Setter,
-  TransportFields,
 } from "./components/node-fields";
 import { PasteLink } from "./components/paste-link";
 import { ViaField } from "./components/via-field";
@@ -41,7 +40,6 @@ import {
   parseLink,
   PROTOCOLS,
   type Protocol,
-  usesTransport,
 } from "../lib/node-form";
 import {
   useAddSubscription,
@@ -100,7 +98,7 @@ function NodeEditor({
       ? form.protocol
       : startAsSubscription || !profile.subscriptions.length
         ? "subscription"
-        : "vless",
+        : form.protocol,
   );
   const [subUrl, setSubUrl] = useState("");
   const [subName, setSubName] = useState("");
@@ -119,7 +117,7 @@ function NodeEditor({
     setForm((f) => ({ ...f, [key]: value }));
   const isSubscription = type === "subscription";
   const missing = missingFields(form);
-  const link = missing.length ? null : buildLink(form, existing?.link);
+  const link = missing.length ? null : buildLink(form);
   const dirty =
     !existing || link !== existing.link || via !== (existing.via ?? "");
   const subOk = URL_RE.test(subUrl.trim());
@@ -128,6 +126,7 @@ function NodeEditor({
   // switching the protocol keeps where the server is and resets the rest
   const changeType = (next: EditorType) => {
     setType(next);
+    if (next === "hysteria2") setVia("");
     if (next !== "subscription" && next !== form.protocol)
       setForm((f) => ({
         ...emptyForm(next),
@@ -389,25 +388,11 @@ function NodeEditor({
                 </FieldGroup>
               </CardContent>
             </Card>
-            {usesTransport(form.protocol) && (
-              <>
-                <Card>
-                  <CardHeader>
-                    <CardTitle>{t("proxy.node.transport")}</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <TransportFields form={form} set={set} />
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader>
-                    <CardTitle>{t("proxy.node.security")}</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <SecurityFields form={form} set={set} />
-                  </CardContent>
-                </Card>
-              </>
+            {form.protocol === "onlink" && (
+              <Card>
+                <CardHeader><CardTitle>{t("proxy.node.security")}</CardTitle></CardHeader>
+                <CardContent><SecurityFields form={form} set={set} /></CardContent>
+              </Card>
             )}
             <Card>
               <CardHeader>

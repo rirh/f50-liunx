@@ -154,7 +154,6 @@ export function TrafficView({ onConnections }: { onConnections: () => void }) {
           <Row label={t("proxy.data.engine.mem")}>
             {s?.mem ? formatBytes(s.mem) : "—"}
           </Row>
-          <Row label="Xray">{s?.xray || "—"}</Row>
           <Row label={t("proxy.data.engine.version")}>{s?.engine || "—"}</Row>
         </Group>
         {usages.map((sub) => {

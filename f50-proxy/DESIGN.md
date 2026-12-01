@@ -6,7 +6,7 @@ Three pieces, one contract. Each piece is built against this document; change it
 LAN client ─► br-lan ─► nft table inet f50_proxy (prerouting, tproxy) ─┐
 router's own traffic ─► nft output (mark 1) ─► ip rule fwmark 1 → lo ─┤
                                                                       ▼
-                     f50-proxy = one-node client core (Go, Xray)  tproxy inbound :17892
+                     f50-proxy = one-node client core (Go, One Core)  tproxy inbound :17892
                      loopback control API 127.0.0.1:17891 ◄── f50d crate f50-proxy (ubus f50.proxy)
                      every outbound socket: SO_MARK 0xff (never intercepted again)   ▲
                                                                      f50-web /proxy pages (uhttpd /ubus)
@@ -40,7 +40,7 @@ design system.
 
 ### What the client core does for the router
 
-1. **`mode: "gateway"`** (`xrayconf.ModeGateway`; `proxy` and the PC's `tun` exist too, f50d sends `gateway`). Inbounds:
+1. **`mode: "gateway"`** ( `proxy` and the PC's `tun` exist too, f50d sends `gateway`). Inbounds:
    - `mixed`: SOCKS5+HTTP on `127.0.0.1:<port>` (default 17890), as before.
    - `tproxy`: `dokodemo-door`, listen `::` (dual stack), port `tproxy_port` (default 17892), `network: "tcp,udp"`,
      `followRedirect: true`, `streamSettings.sockopt.tproxy: "tproxy"`, sniffing `["http","tls","quic"]`
@@ -54,7 +54,7 @@ design system.
      loop through the interception. The core's own sockets (rule-set downloads, `tcp`/`icmp` probes, URL probes'
      instances) carry the mark and resolve the same way while a gateway runs.
    - `fixedRoute`: inbound `tproxy` with port 53 → `dns-out` (DNS from LAN clients and from dnsmasq's upstream queries
-     is answered by Xray's DNS with the split, cn domains by `223.5.5.5` DoH direct, the rest by `1.1.1.1` DoH through
+     is answered by the core's DNS with the split, cn domains by `223.5.5.5` DoH direct, the rest by `1.1.1.1` DoH through
      the node). The TUN-only IPv6 block does not apply to `tproxy`.
    - `StartRequest` fields: `tproxy_port` (int), `mark` (int), `probe_url` (the delay test's target for groups and
      the node check). Mode `gateway` needs no root beyond what the
@@ -68,13 +68,13 @@ design system.
 4. Rule sets: the client's built-in ones; the remote catalogue base comes from `rule_sets` in the start request
    (f50d's default: `https://marseo.eu.org/api/v1/one/rules/`); kept with their ETag under `--cache-dir`, so a boot
    without network still has them.
-5. **Delay tests**: `--probe-limit 3` caps the throwaway Xray instances URL probes start; f50d keeps to the same
+5. **Delay tests**: `--probe-limit 3` limits simultaneous URL probes; f50d keeps to the same
    number. ICMP probes fall back to a raw socket as root (OpenWrt's `ping_group_range` admits no group).
 6. **本地 SOCKS5**: a node may have its own SOCKS5 port (`local_socks: {port}` in the profile, from 1080 when none is
    given); what reaches it leaves through that node and its front nodes, whatever is selected or whether the proxy
    is on. f50d sends the whole set to `/v1/local-socks` on every change, and again when `GET /v1/local-socks` shows
    the engine lost it (it restarted). A subscription refresh carries a port over by the node's name.
-7. **Logs**: `--info-stdout` puts trouble (Xray warnings/errors, the core's `Warn` lines) on stderr and the rest on
+7. **Logs**: `--info-stdout` puts trouble (warnings and errors) on stderr and the rest on
    stdout, so procd files them as `daemon.err` / `daemon.info`. The core's own lines read `one-node-client: …`.
 
 ## 2. f50d crate `f50-proxy`, ubus object `f50.proxy`
@@ -188,7 +188,7 @@ Access: `R` = `f50-read`, `W` = admin. Everything that shows links, hosts or cli
   "node": {"id": "s1-3", "name": "香港 01"}, // or null
   "since": 1763280000,                    // unix seconds or null
   "up": 0, "down": 0,                     // bytes since start (engine counters)
-  "mem": 0, "xray": "26.10.29", "engine": "0.1.0",
+  "mem": 0, "engine": "0.1.0",
   "intercept_router": true,
   "groups": [GroupStatus],
   "health": null                          // the engine's Health passthrough or null
@@ -207,7 +207,7 @@ en), API in `src/views/proxy/api.ts` + `queries.ts` over `f50()` (`f50.proxy`), 
   (智能分流 / 全局代理 / 全部直连 segmented control), current config, 连通性测试 (probe the selected node); then
   策略组 (each group: picker, delays, 测速) and 节点 (subscriptions as groups with update/edit/delete, usage and expiry;
   本地节点; per-node latency; select by click; 添加 opens the node editor).
-- `/proxy/node?id=` 节点 — add/edit: 类型 (订阅 · VLESS · Hysteria2 · Shadowsocks · Trojan · VMess · SOCKS5 · HTTP),
+- `/proxy/node?id=` 节点 — add/edit: 类型 (订阅 · OnLink · AnyTLS · Hysteria2),
   paste links, the form fields of one-node's `node/form.ts` (build/parse share links), 前置代理 picker.
 - `/proxy/rules` 分流 — configs list (默认 read-only, user configs, 使用中, add from URL), and the editor:
   策略组 (手动选择 / 自动选择 / 故障转移, nodes, regex filter, interval), 应用分流 packs (one-node's `app-packs.ts`),

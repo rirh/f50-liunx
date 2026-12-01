@@ -1,5 +1,5 @@
 //! `f50.proxy status`: the run as people see it (`f50-proxy/DESIGN.md` §2 "Status"), from the runtime state and the
-//! engine's `/v1/status` (`{running, node, since, up, down, xray, mem, groups, health}`). Nothing private: no link,
+//! engine's `/v1/status` (`{running, node, since, up, down, version, mem, groups, health}`). Nothing private: no link,
 //! no host, no client address.
 
 use std::collections::HashMap;
@@ -55,8 +55,7 @@ pub(crate) fn view(s: &Snapshot, engine: Option<&Value>) -> Value {
         "up": num("up"),
         "down": num("down"),
         "mem": engine.and_then(|e| e["mem"].as_u64()).unwrap_or(0),
-        "xray": engine.and_then(|e| e["xray"].as_str()),
-        "engine": engine.and_then(|e| e["version"].as_str().or_else(|| e["engine"].as_str())),
+        "engine": engine.and_then(|e| e["version"].as_str()),
         "intercept_router": p.settings.intercept_router,
         "groups": groups,
         "health": e.and_then(|e| e.get("health")).filter(|h| h.is_object()).cloned(),
@@ -79,7 +78,7 @@ mod tests {
     #[test]
     fn states() {
         let engine = json!({"running": true, "since": "2025-11-16T08:00:00Z", "up": 10, "down": 20, "mem": 5,
-            "xray": "26.10.29", "groups": [{"name": "g"}], "health": {"online": true, "node_ok": true}});
+            "engine": "one-core", "version": "0.1.0", "groups": [{"name": "g"}], "health": {"online": true, "node_ok": true}});
         let v = view(&snap(true, Phase::Running), Some(&engine));
         assert_eq!(v["state"], "running");
         assert_eq!(v["error"], Value::Null);
@@ -88,9 +87,9 @@ mod tests {
         assert_eq!((v["up"].as_u64(), v["down"].as_u64()), (Some(10), Some(20)));
         assert_eq!(v["groups"], json!([{"name": "g"}]));
         assert_eq!(v["health"]["node_ok"], true);
-        assert_eq!(v["engine"], Value::Null);
+        assert_eq!(v["engine"], "0.1.0");
 
-        let v = view(&snap(false, Phase::Off), Some(&json!({"running": false, "mem": 3, "xray": "x"})));
+        let v = view(&snap(false, Phase::Off), Some(&json!({"running": false, "mem": 3, "engine": "one-core"})));
         assert_eq!(v["state"], "off");
         assert_eq!(v["since"], Value::Null);
         assert_eq!(v["groups"], json!([]));

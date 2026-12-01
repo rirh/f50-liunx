@@ -2770,9 +2770,6 @@
                                     },
                                     "up": {
                                       "type": "integer"
-                                    },
-                                    "xray": {
-                                      "type": "string"
                                     }
                                   },
                                   "required": [
@@ -2789,8 +2786,7 @@
                                     "routing",
                                     "since",
                                     "state",
-                                    "up",
-                                    "xray"
+                                    "up"
                                   ],
                                   "type": "object"
                                 },
@@ -6870,9 +6866,6 @@
                             },
                             "up": {
                               "type": "integer"
-                            },
-                            "xray": {
-                              "type": "string"
                             }
                           },
                           "required": [
@@ -6889,8 +6882,7 @@
                             "routing",
                             "since",
                             "state",
-                            "up",
-                            "xray"
+                            "up"
                           ],
                           "type": "object"
                         },

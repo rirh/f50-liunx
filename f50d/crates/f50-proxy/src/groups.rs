@@ -19,7 +19,7 @@ use crate::profile::Profile;
 use crate::request::{self, PROBE_TIMEOUT_MS};
 
 /// With the engine off, a group of more members than this is tested as a background job rather than inside the
-/// request (each member is a temporary Xray instance in the engine, a few at a time).
+/// request (each member is a temporary node connection in the engine, a few at a time).
 pub(crate) const GROUP_TEST_INLINE_MAX: usize = 4;
 /// The engine status call can take another 5 seconds within the 30-second ubus request.
 const GROUP_TEST_INLINE_WAIT: Duration = Duration::from_secs(22);

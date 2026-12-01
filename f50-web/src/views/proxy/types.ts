@@ -5,21 +5,7 @@ export type ProxyState = "off" | "starting" | "running" | "error";
 export type LogLevel = "error" | "warning" | "info" | "debug";
 export type GroupType = "select" | "urltest" | "fallback";
 
-/** The engine's grouping: the transport for VLESS / VMess / Trojan, else the protocol. */
-export type NodeKind =
-  | "reality"
-  | "xhttp"
-  | "tls"
-  | "tcp"
-  | "ws"
-  | "httpupgrade"
-  | "grpc"
-  | "hy2"
-  | "link"
-  | "ss"
-  | "socks"
-  | "http"
-  | "";
+export type NodeKind = "link" | "anytls" | "naive" | "hy2" | "";
 
 /** A node as the engine read its share link, plus f50d's id and 前置代理. */
 export interface ProxyNode {
@@ -31,7 +17,7 @@ export interface ProxyNode {
   server: string;
   port: number;
   link: string;
-  /** "VLESS / REALITY / XTLS-RPRX-VISION / UDP". */
+  /** Protocol and transport reported by One Core. */
   summary: string;
   problem: string | null;
   warnings: string[];
@@ -170,8 +156,7 @@ export interface ProxyStatus {
   up: number;
   down: number;
   mem: number;
-  xray: string;
-  engine: string;
+  engine: string | null;
   intercept_router: boolean;
   groups: GroupStatus[];
   health: Health | null;

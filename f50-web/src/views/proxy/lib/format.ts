@@ -78,55 +78,19 @@ const query = (n: Pick<ProxyNode, "link">) => {
   }
 };
 
-const PROTOCOL_LABEL: Record<string, string> = {
-  vless: "VLESS",
-  onlink: "OnLink",
-  vmess: "VMess",
-  trojan: "Trojan",
-  hysteria2: "Hysteria2",
-  shadowsocks: "Shadowsocks",
-  socks: "SOCKS5",
-  http: "HTTP",
-};
-const TRANSPORT_LABEL: Record<string, string> = {
-  xhttp: "XHTTP",
-  ws: "WebSocket",
-  httpupgrade: "HTTPUpgrade",
-  grpc: "gRPC",
-};
+type NodeLike = Pick<ProxyNode, "protocol" | "link">;
 
-const transportOf = (n: Pick<ProxyNode, "kind">, q: URLSearchParams) =>
-  TRANSPORT_LABEL[n.kind] ?? TRANSPORT_LABEL[q.get("type") ?? ""];
-
-type NodeLike = Pick<ProxyNode, "kind" | "protocol" | "link">;
-
-/** The node row's caption as small tags: ["VLESS", "Reality", "Vision"], ["Hysteria2", "Port Hop"]. */
 export function nodeTags(n: NodeLike): string[] {
-  const u = query(n);
-  const q = u?.searchParams ?? new URLSearchParams();
-  const label = PROTOCOL_LABEL[n.protocol] ?? n.protocol.toUpperCase();
-  const keep = (parts: (string | false | null | undefined)[]) =>
-    parts.filter((p): p is string => Boolean(p));
-  if (n.kind === "hy2")
-    return keep(["Hysteria2", q.get("mport") && "Port Hop"]);
-  if (n.kind === "ss")
-    return keep([label, u && decodeURIComponent(u.username)]);
-  if (n.protocol === "http" || n.protocol === "socks")
-    return [n.link.startsWith("https://") ? "HTTPS" : label];
-  const security = q.get("security");
-  return keep([
-    n.protocol ? label : "VLESS",
-    security === "reality" && "Reality",
-    transportOf(n, q),
-    security === "tls" && "TLS",
-    q.get("flow")?.includes("vision") && "Vision",
-    n.protocol === "vless" &&
-      (q.get("encryption") || "none") !== "none" &&
-      "MLKEM",
-  ]);
+  const q = query(n)?.searchParams;
+  switch (n.protocol) {
+    case "naive": return ["NaiveProxy", "HTTP/2"];
+    case "anytls": return ["AnyTLS", "TLS"];
+    case "hysteria2": return q?.get("mport") ? ["Hysteria2", "Port Hop"] : ["Hysteria2"];
+    case "onlink": return ["OnLink", q?.get("security") === "tls" ? "TLS" : "REALITY"];
+    default: return [n.protocol.toUpperCase()];
+  }
 }
 
-/** A subscription's heading: the user's name, else the provider's title, else its host. */
 export function subscriptionTitle(s: Subscription) {
   if (s.name) return s.name;
   if (s.title) return s.title;

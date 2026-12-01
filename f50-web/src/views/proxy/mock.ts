@@ -26,29 +26,10 @@ function node(
   extra: Partial<ProxyNode> = {},
 ): ProxyNode {
   const scheme = link.slice(0, link.indexOf("://"));
-  const protocol =
-    scheme === "ss"
-      ? "shadowsocks"
-      : scheme === "hy2"
-        ? "hysteria2"
-        : scheme === "socks5"
-          ? "socks"
-          : scheme;
-  const u = new URL(link.replace(/^([\w-]+):\/\//, "onenode://"));
-  const kind =
-    protocol === "hysteria2"
-      ? "hy2"
-      : protocol === "onlink"
-        ? "link"
-        : protocol === "shadowsocks"
-          ? "ss"
-          : protocol === "socks"
-            ? "socks"
-            : protocol === "http"
-              ? "http"
-              : u.searchParams.get("security") === "reality"
-                ? "reality"
-                : ((u.searchParams.get("type") as ProxyNode["kind"]) ?? "tcp");
+  const protocol = scheme === "hy2" ? "hysteria2" : scheme === "naive+https" ? "naive" : scheme;
+  if (!["hysteria2", "anytls", "onlink", "naive"].includes(protocol)) throw new Error("Unsupported node protocol");
+  const u = new URL(link);
+  const kind = protocol === "hysteria2" ? "hy2" : protocol === "onlink" ? "link" : protocol === "naive" ? "naive" : "anytls";
   return {
     id,
     name,
@@ -57,7 +38,7 @@ function node(
     server: u.hostname,
     port: Number(u.port) || 443,
     link,
-    summary: `${protocol.toUpperCase()} / ${kind.toUpperCase()} / UDP`,
+    summary: protocol === "naive" ? "NaiveProxy / HTTPS / HTTP2" : protocol === "hysteria2" ? "HYSTERIA2 / UDP" : protocol === "anytls" ? "ANYTLS / TLS / TCP" : "ONLINK / " + (u.searchParams.get("security") === "tls" ? "TLS" : "REALITY") + " / TCP",
     problem: null,
     warnings: [],
     via: null,
@@ -66,7 +47,7 @@ function node(
 }
 
 const reality = (host: string, name: string) =>
-  `vless://0b0a5f4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b@${host}:443?encryption=none&security=reality&type=tcp&sni=www.apple.com&fp=chrome&flow=xtls-rprx-vision&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#${encodeURIComponent(name)}`;
+  `onlink://${host}:443?security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#${encodeURIComponent(name)}`;
 
 const sub: Subscription = {
   id: "s1",
@@ -89,7 +70,7 @@ const sub: Subscription = {
     node(
       "s1-7",
       "日本 Tokyo Link",
-      "onlink://jp1.example.com:8443?security=reality&type=tcp&sni=www.apple.com&fp=chrome&flow=xtls-rprx-vision&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#%E6%97%A5%E6%9C%AC%20Tokyo%20Link",
+      "onlink://jp1.example.com:8443?security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#%E6%97%A5%E6%9C%AC%20Tokyo%20Link",
     ),
     node(
       "s1-5",
@@ -99,8 +80,8 @@ const sub: Subscription = {
     node(
       "s1-6",
       "台湾 TW 03",
-      "trojan://secret@tw.example.com:443?security=tls&type=ws&path=%2Fws&host=tw.example.com#TW",
-      { problem: "unsupported transport: kcp" },
+      "anytls://secret@tw.example.com:443?sni=tw.example.com#TW",
+      { problem: "node connection timed out" },
     ),
   ],
 };
@@ -113,13 +94,13 @@ let profile: Profile = {
   local_nodes: [
     node(
       "L1",
-      "家里 SOCKS",
-      "socks5://user:pw@203.0.113.7:1080#%E5%AE%B6%E9%87%8C",
+      "家里 AnyTLS",
+      "anytls://pw@203.0.113.7:8443#%E5%AE%B6%E9%87%8C",
     ),
     node(
       "L2",
-      "落地 SS",
-      "ss://2022-blake3-aes-128-gcm:a2V5a2V5a2V5a2V5a2V5aw%3D%3D@198.51.100.4:8388#SS",
+      "落地 OnLink",
+      "onlink://198.51.100.4:443?security=tls&sni=node.example.com#OnLink",
       { via: "s1-1" },
     ),
   ],
@@ -254,7 +235,6 @@ function status(): ProxyStatus {
     up: running ? up : 0,
     down: running ? down : 0,
     mem: 38 * 2 ** 20,
-    xray: "26.10.29",
     engine: "0.1.0",
     intercept_router: profile.settings.intercept_router,
     groups: running && profile.routing === "rule" ? groups : [],
@@ -313,20 +293,9 @@ function tickConnections() {
 let logSeq = 0;
 const logs: LogLine[] = [];
 const LOG_TEXT = [
-  [
-    "info",
-    "[1234] proxy/vless/outbound: tunneling request to tcp:www.google.com:443 via hk1.example.com:443",
-  ],
-  ["info", "[1235] app/dispatcher: sniffed domain: api.openai.com"],
-  [
-    "warning",
-    "[1236] transport/internet/tcp: dial tcp 1.2.3.4:443: i/o timeout",
-  ],
-  ["error", "one-node-client: probe s1-6: unsupported transport: kcp"],
-  [
-    "info",
-    "[1237] app/router: taking detour [direct] for [tcp:www.baidu.com:443]",
-  ],
+  ["info", "one-node-client: started gateway"],
+  ["warning", "one-node-client: dial tcp 192.0.2.4:443: i/o timeout"],
+  ["error", "one-node-client: probe s1-6: node connection timed out"],
 ] as const;
 function tickLogs() {
   const n = Math.floor(Math.random() * 3);

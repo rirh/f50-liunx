@@ -47,18 +47,12 @@ const LEVEL_TONE: Record<LogLevel, string> = {
 const runClock = (ms: number) =>
   String(Math.max(0, Math.floor(ms / 1000))).padStart(4, "0");
 
-/** Xray lines read "[session] module: message"; the engine's own "one-node-client: message". */
-function parse(text: string) {
-  const m = /^(?:\[(\d+)\] )?([\w./-]+): ([\s\S]*)$/.exec(text);
-  return m ? { session: m[1], module: m[2], message: m[3] } : { message: text };
-}
-
 const levelOf = (l: LogLine): LogLevel =>
   LEVELS.includes(l.level) ? l.level : "info";
 
 /**
  * 日志: the engine's log in the console's terminal (as the system log): level filter, pause, copy and clear in the
- * title bar, a `grep` prompt under the scrollback (a session number follows one connection).
+ * title bar, a `grep` prompt under the scrollback.
  */
 export function LogsView() {
   const { data, isPending } = useLogs();
@@ -231,29 +225,16 @@ export function LogsView() {
       ) : (
         <pre className="font-mono whitespace-pre-wrap break-all">
           {shown.map((l) => {
-            const { session, module, message } = parse(l.text);
             const level = levelOf(l);
             const loud = level === "error" || level === "warning";
             return (
               <span key={l.seq} className="block">
                 <span className={LEVEL_TONE[level]}>{LEVEL_TAG[level]}</span>
                 <span className="text-[#6e7681]">[{runClock(l.run)}]</span>{" "}
-                {session && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setQuery(session)}
-                      className="text-[#58a6ff] outline-none hover:underline focus-visible:underline"
-                    >
-                      [{session}]
-                    </button>{" "}
-                  </>
-                )}
-                {module && <span className="text-[#8b949e]">{module}: </span>}
                 <span
                   className={cn(loud ? LEVEL_TONE[level] : "text-[#c9d1d9]")}
                 >
-                  {message}
+                  {l.text}
                 </span>
               </span>
             );
