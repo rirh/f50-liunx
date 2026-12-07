@@ -1,5 +1,5 @@
-//! Subscriptions: added and updated as jobs (the engine fetches them, through the running node when there is one,
-//! with its device headers), renamed, removed; refreshed by the supervisor every `subscription_refresh_hours`.
+//! Subscriptions: added and updated as jobs (fresh fetches with device headers, through the running node before a
+//! direct retry on transport failure), renamed, removed; refreshed every `subscription_refresh_hours`.
 //!
 //! A fetch never holds `ops`: only taking its nodes in does. An update replaces the subscription's nodes and
 //! carries the selection and the front nodes over by name (`nodes::replace_subscription_nodes`); a failed one keeps
@@ -16,7 +16,7 @@ use crate::Proxy;
 use crate::nodes;
 use crate::profile::{Node, Subscription, Usage, next_id};
 
-/// The engine's fetch is bounded at 20 s; parsing a large subscription takes some more.
+/// The engine allows up to 20 s per route, with time left to parse the subscription.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(45);
 const JOB_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -50,8 +50,11 @@ fn host(url: &str) -> String {
 
 impl Proxy {
     async fn fetch(&self, url: &str) -> Result<Fetched> {
-        let data =
-            self.inner.engine.post("/v1/subscription", &json!({ "url": url, "text": "" }), FETCH_TIMEOUT).await?;
+        let data = self
+            .inner
+            .engine
+            .post("/v1/subscription", &json!({ "url": url, "text": "", "fresh": true }), FETCH_TIMEOUT)
+            .await?;
         parse_fetched(&data)
     }
 

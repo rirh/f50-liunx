@@ -13,6 +13,7 @@ import { Progress } from "@/components/ui/progress";
 import { t, type Key } from "@/i18n";
 import { formatBytes, formatTime } from "@/lib/format";
 import type { CapLevel, TrafficStatus } from "../types";
+import { CarrierTraffic } from "./carrier-traffic";
 
 const LEVEL: Record<
   CapLevel,
@@ -148,6 +149,7 @@ export function SummaryCard({ t: tr }: { t: TrafficStatus }) {
             },
           ]}
         />
+        <CarrierTraffic />
       </CardContent>
     </Card>
   );

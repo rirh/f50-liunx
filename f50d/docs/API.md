@@ -33,6 +33,16 @@ source: `crates/f50-hw/src/object.rs`
 - **android** (write) — Makes the next boot Android's (the initramfs' Android block, written and read back) and reboots in two \
              seconds. The device stays in Android until Linux is started from there.
 
+## `f50.carrier_traffic`
+
+Source: `crates/f50-assist/src/carrier_traffic.rs`.
+
+- **get** (read) — Returns `{reading, preset, pending, error}`. The reading has `{total, used, remaining, at, general}` for the current SIM. Amounts are bytes and can be null. `general` indicates a general-purpose data allowance.
+  The reading can also include `general_remaining`, `exclusive_remaining`, and `carried_over`. Rollover is already included in the general-purpose data left.
+- **query** (write) — Starts one traffic query as an SMS job and returns `{job}`. Omit `number` and `code` to use the SIM's preset (`CXLL` to 10086 or 10010, `108` to 10001). Supply both for an unrecognized carrier.
+
+For example, run `ubus call f50.carrier_traffic query '{}'` and read the result with `ubus call f50.carrier_traffic get '{}'`. The query combines recognized figures from complete replies in the carrier's conversation. It saves the latest reading and leaves the SMS in the inbox. Device counters and limits are managed by `f50.traffic`.
+
 ## `f50.cpu`
 
 source: `crates/f50-system/src/objects.rs`

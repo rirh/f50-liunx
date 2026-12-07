@@ -102,7 +102,7 @@ async fn daemon() -> Result<()> {
 
     // the helpers call the published methods: the table is theirs once the API is assembled
     let table: f50_assist::Table = Arc::new(OnceLock::new());
-    let assist = f50_assist::Assist::start(&paths, table.clone(), &tracker, shutdown.clone())?;
+    let assist = f50_assist::Assist::start(&paths, table.clone(), jobs.clone(), &tracker, shutdown.clone())?;
 
     let services = Services { at, jobs, paths, modem, data, sms, net, system, hw, proxy, assist };
     let acl = Arc::new(OnceLock::new());

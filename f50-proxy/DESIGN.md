@@ -65,6 +65,9 @@ design system.
    `/etc/openwrt_release`), `X-Device-Model: ZTE F50` (stamped `device.Model`), `X-HWID` = hashed `/etc/machine-id`,
    else the eMMC CID (`/sys/block/mmcblk0/device/cid`; stock OpenWrt has no machine-id), hashed as on the PC. One Node's gateway calls the client
    `One Node F50` (policy id `one-node-f50`) and refuses it without X-HWID once its client policy is enforced.
+   F50 sends `fresh: true` to `/v1/subscription`. Each fetch asks the server to revalidate and skip storage.
+   When a node is active, it goes through that node first. A transport failure retries once through marked
+   direct sockets and DNS. A failed update records the error and retains the installed nodes.
 4. Rule sets: the client's built-in ones; the remote catalogue base comes from `rule_sets` in the start request
    (f50d's default: `https://marseo.eu.org/api/v1/one/rules/`); kept with their ETag under `--cache-dir`, so a boot
    without network still has them.

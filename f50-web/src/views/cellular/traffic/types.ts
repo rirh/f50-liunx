@@ -52,3 +52,25 @@ export interface TrafficStatus {
 
 export type TrafficKey =
   "reset_day" | "cap" | "warn" | "cut" | "plan" | "clear";
+
+export interface CarrierTrafficQuery {
+  number: string;
+  code: string;
+}
+
+/** `f50.carrier_traffic get`. The carrier's latest reply, independently of the device's counters. */
+export interface CarrierTrafficStatus {
+  reading: {
+    total: number | null;
+    used: number | null;
+    remaining: number | null;
+    general_remaining?: number | null;
+    exclusive_remaining?: number | null;
+    carried_over?: number | null;
+    at: number;
+    general: boolean;
+  } | null;
+  preset: CarrierTrafficQuery | null;
+  pending: boolean;
+  error: string | null;
+}
