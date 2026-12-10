@@ -415,9 +415,21 @@ fn host_line() -> String {
     if host.is_empty() { "F50".to_owned() } else { host }
 }
 
+fn format_date(date: &str) -> Option<String> {
+    let (day, clock) = date.split_once(' ')?;
+    let (year, month_day) = day.split_once('-')?;
+    let (month, day) = month_day.split_once('-')?;
+    let month = month.parse::<u8>().ok()?;
+    let day = day.parse::<u8>().ok()?;
+    let clock = clock.get(..5)?;
+    Some(format!("{year}年{month}月{day}日 {clock}"))
+}
+
 fn format_message(ev: &PushEvent) -> String {
-    let head = format!("📩 {}\n🕒 {} · {}\n\n", ev.from, ev.date, host_line());
-    let room = TEXT_MAX_CHARS.saturating_sub(head.chars().count());
+    let date = format_date(&ev.date);
+    let date = date.as_deref().unwrap_or(if ev.date.is_empty() { "时间未知" } else { &ev.date });
+    let footer = format!("\n\n🕒 {date} · {}\n📩 {}", host_line(), ev.from);
+    let room = TEXT_MAX_CHARS.saturating_sub(footer.chars().count());
     let text: String = if ev.text.chars().count() > room {
         let mut t: String = ev.text.chars().take(room.saturating_sub(1)).collect();
         t.push('…');
@@ -426,7 +438,7 @@ fn format_message(ev: &PushEvent) -> String {
         ev.text.clone()
     };
     // a byte bound too, for a text made of the widest characters
-    format!("{head}{}", truncate_bytes(&text, 4 * TEXT_MAX_CHARS))
+    format!("{}{footer}", truncate_bytes(&text, (4 * TEXT_MAX_CHARS).saturating_sub(footer.len())))
 }
 
 #[cfg(test)]
@@ -484,6 +496,8 @@ mod tests {
         let ev = PushEvent { from: "10086".into(), date: "2026-11-16 10:00".into(), text: "字".repeat(5000), id: 1 };
         let m = format_message(&ev);
         assert!(m.chars().count() <= TEXT_MAX_CHARS);
-        assert!(m.ends_with('…'));
+        assert!(m.starts_with('字'));
+        assert!(m.contains("…\n\n🕒 2026年11月16日 10:00 · "));
+        assert!(m.ends_with("\n📩 10086"));
     }
 }

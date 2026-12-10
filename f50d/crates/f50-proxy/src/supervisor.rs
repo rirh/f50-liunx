@@ -1,11 +1,11 @@
 //! The supervisor: every 5 s it reads the engine's status and brings the run back to what the profile says.
 //!
 //! - Desired on and the engine not running our request (the engine restarted, f50d restarted, the first boot):
-//!   the start request again, then the firewall (`Inner::apply`); after a failed start not before
+//!   wait for the WAN, then start the engine and the firewall (`Inner::apply`); after a failed start not before
 //!   [`RETRY_AFTER`](crate::service::RETRY_AFTER).
 //! - Desired off and anything still up: the firewall removed, `/v1/stop`.
 //! - The engine not answering: the interception is taken down at once (it would black-hole the LAN), and after a
-//!   few ticks its procd service is started (it skips its start until f50d has written the token).
+//!   few ticks its procd service is started if absent or restarted if the API times out.
 //! - The 本地 SOCKS5 ports sent again when they changed or the engine lost them (`socks`).
 //! - Subscriptions older than `subscription_refresh_hours` are fetched again (a failed one not more than every
 //!   30 minutes).
@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use f50_core::time::unix_now;
+use f50_core::{Code, time::unix_now};
 use f50_platform::services::Action;
 use serde_json::Value;
 use tokio::task::JoinSet;
@@ -32,9 +32,9 @@ use crate::profile::Profile;
 use crate::request;
 use crate::service::{Phase, SHORT};
 
-/// Ticks without an answer before the engine's service is started.
+/// Ticks without an answer before starting or restarting the engine's service.
 const UNREACHABLE_TICKS: u32 = 3;
-/// And between two such starts.
+/// Minimum time between service recovery attempts.
 const SERVICE_START_EVERY: Duration = Duration::from_secs(300);
 const REFRESH_RETRY_SECS: u64 = 1800;
 const FAILOVER_PROBE_WAIT: Duration = Duration::from_secs(25);
@@ -44,6 +44,7 @@ const FAILOVER_AFTER_NONE: Duration = Duration::from_secs(120);
 #[derive(Debug)]
 struct Watch {
     unreachable: u32,
+    timeouts: u32,
     service_started: Option<Instant>,
     /// The last refresh attempt of each subscription (Unix seconds).
     refresh_tried: HashMap<String, u64>,
@@ -56,6 +57,7 @@ pub(crate) async fn run(proxy: Proxy, shutdown: CancellationToken) {
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut w = Watch {
         unreachable: 0,
+        timeouts: 0,
         service_started: None,
         refresh_tried: HashMap::new(),
         failover_after: Instant::now(),
@@ -87,9 +89,9 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
         w.failover_after = after;
     }
     let inner = &proxy.inner;
-    let status = inner.engine_status(SHORT).await;
     // a change under way holds ops: this tick leaves it alone
     let Ok(ops) = inner.ops.try_lock() else { return };
+    let status = inner.engine_status(SHORT).await;
     let (enabled, phase, started, firewall, retry_at) = {
         let st = inner.lock();
         (st.profile.enabled, st.phase, st.started, st.firewall, st.retry_at)
@@ -97,10 +99,12 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
     let status = match status {
         Ok(s) => {
             w.unreachable = 0;
+            w.timeouts = 0;
             s
         }
         Err(e) => {
-            w.unreachable += 1;
+            w.unreachable = w.unreachable.saturating_add(1);
+            w.timeouts = if e.code() == Code::Timeout { w.timeouts.saturating_add(1) } else { 0 };
             if firewall {
                 if started {
                     tracing::warn!(error = %e, "the proxy engine stopped answering: interception removed");
@@ -114,38 +118,45 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
                     st.phase = Phase::Starting;
                 }
             }
-            drop(ops);
-            if is_unreachable(&e) && w.unreachable >= UNREACHABLE_TICKS {
-                start_service(proxy, w).await;
+            if w.timeouts >= UNREACHABLE_TICKS {
+                recover_service(proxy, w, Action::Restart).await;
+            } else if w.unreachable >= UNREACHABLE_TICKS && is_unreachable(&e) {
+                recover_service(proxy, w, Action::Start).await;
             }
             return;
         }
     };
     let running = status["running"] == Value::Bool(true);
     if enabled {
-        if !running || !started || phase != Phase::Running {
-            if retry_at.is_some_and(|t| Instant::now() < t) {
-                return;
+        if running && started && phase == Phase::Running {
+            match inner.refresh_uplink().await {
+                Ok(true) => {
+                    drop(ops);
+                    if w.failover.is_empty() && Instant::now() >= w.failover_after && node_down(&status) {
+                        let proxy = proxy.clone();
+                        w.failover.spawn(async move { failover(&proxy, &status).await });
+                    }
+                    return;
+                }
+                Ok(false) => {
+                    tracing::info!("WAN path changed: waiting to restore proxy interception");
+                    inner.wait_for_uplink().await;
+                }
+                Err(e) => {
+                    tracing::debug!(error = %e, "cannot read the WAN path");
+                    return;
+                }
             }
-            if running && !started {
-                tracing::info!("the proxy engine runs a request of an earlier f50d: starting it again");
-            } else if !running && started {
-                tracing::warn!("the proxy engine is not running its connection: starting it again");
-            }
-            let _ = inner.apply(&ops).await;
-            return;
         }
-        drop(ops);
-        if w.failover.is_empty() && Instant::now() >= w.failover_after && node_down(&status) {
-            let proxy = proxy.clone();
-            w.failover.spawn(async move { failover(&proxy, &status).await });
+        if retry_at.is_none_or(|t| Instant::now() >= t) {
+            let _ = inner.apply(&ops).await;
         }
     } else if running || firewall || phase != Phase::Off {
         let _ = inner.apply(&ops).await;
     }
 }
 
-async fn start_service(proxy: &Proxy, w: &mut Watch) {
+async fn recover_service(proxy: &Proxy, w: &mut Watch, action: Action) {
     if w.service_started.is_some_and(|t| t.elapsed() < SERVICE_START_EVERY) {
         return;
     }
@@ -156,8 +167,8 @@ async fn start_service(proxy: &Proxy, w: &mut Watch) {
         tracing::debug!("the proxy engine's service is not installed");
         return;
     }
-    tracing::info!("the proxy engine does not answer: starting its service");
-    services.run_logged(name, Action::Start).await;
+    tracing::warn!(action = action.as_str(), "the proxy engine does not answer: recovering its service");
+    services.run_logged(name, action).await;
 }
 
 async fn refresh_due(proxy: &Proxy, w: &mut Watch) {
@@ -235,7 +246,7 @@ async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
     let (current, others, url) = {
         let mut st = proxy.inner.lock();
         let p = &st.profile;
-        if !p.enabled || !p.settings.auto_failover {
+        if !p.enabled || !p.settings.auto_failover || st.phase != Phase::Running {
             return None;
         }
         let current = nodes::candidate(p, request::selected(p).ok()?)?;
@@ -262,6 +273,7 @@ async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
         let p = &st.profile;
         if !p.enabled
             || !p.settings.auto_failover
+            || st.phase != Phase::Running
             || p.settings.probe_url != url
             || p.selected.as_deref() != Some(current.id.as_str())
             || !same_node(p, &current)

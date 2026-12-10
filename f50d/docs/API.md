@@ -298,7 +298,7 @@ source: `crates/f50-sms/src/api.rs`
 - **push_test** (write) — Sends a Telegram test message with the saved settings changed by the given fields (not saved).
   - returns `{"sent": true}`; a refusal (`failed`) carries Telegram's reason, the token redacted.
   - fields: `Field::secret("token", TOKEN, false), Field::secret("chat_id", CHAT_ID, false), Field::opt("api", API), Field::opt("proxy", Rule::Bool)`
-- Every received message the pool takes is pushed (`sendMessage`, plain text: sender, time, hostname, text) while push is on. curl makes the request with the token and the body on its stdin (`-K -`); failures are retried after 5 s, 30 s, 2 min and 10 min, `429` after Telegram's `retry_after`, and `400/401/403/404` are not retried.
+- Every received message the pool takes is pushed with `sendMessage` while push is on. The text comes first, followed by the time to the minute, hostname and sender. curl makes the request with the token and the body on its stdin (`-K -`); failures are retried after 5 s, 30 s, 2 min and 10 min, `429` after Telegram's `retry_after`, and `400/401/403/404` are not retried.
 
 ## `f50.status`
 

@@ -7,6 +7,7 @@
 //! A change is made on a copy, written, and only then becomes the profile: a failed write changes nothing.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -15,6 +16,8 @@ use f50_core::jobs::Jobs;
 use f50_core::{Error, Result, fsx};
 use f50_platform::Platform;
 use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio::time::Instant;
 
 use crate::ProxyConfig;
@@ -22,6 +25,7 @@ use crate::client::Engine;
 use crate::firewall::{self, Spec};
 use crate::profile::Profile;
 use crate::request::{self, Ports};
+use crate::uplink::Uplink;
 
 /// The engine's start: it may fetch rule sets before it answers.
 pub(crate) const START_TIMEOUT: Duration = Duration::from_secs(30);
@@ -46,6 +50,8 @@ pub(crate) struct State {
     pub error: Option<String>,
     /// Our start request is what the engine runs (false after the engine or f50d restarted).
     pub started: bool,
+    /// The WAN path the running interception was enabled on.
+    pub uplink: Option<Uplink>,
     /// The routes and the nft table are in place.
     pub firewall: bool,
     /// The last delay test of each node by name: `Some(ms)`, `None` when it failed.
@@ -137,31 +143,78 @@ impl Inner {
             st.phase = Phase::Off;
             st.error = None;
             st.started = false;
+            st.uplink = None;
             return Ok(());
         }
         self.lock().phase = Phase::Starting;
-        let r = self.start_all(&p).await;
+        let uplink = match Uplink::current(&self.platform, &self.cfg.lan_interface).await {
+            Ok(Some(uplink)) => uplink,
+            Ok(None) => {
+                self.wait_for_uplink().await;
+                return Ok(());
+            }
+            Err(e) => {
+                tracing::debug!(error = %e, "cannot read the WAN path");
+                return Ok(());
+            }
+        };
+        let already_reachable = {
+            let st = self.lock();
+            st.firewall && st.uplink.as_ref().is_some_and(|old| uplink.same_path(old))
+        };
+        if !already_reachable {
+            self.wait_for_uplink().await;
+            if !uplink.reachable().await {
+                return Ok(());
+            }
+        }
+        let result = self.start_all(&p, &uplink).await;
         let mut st = self.lock();
-        match &r {
-            Ok(()) => {
-                st.phase = Phase::Running;
+        match result {
+            Ok(uplink) => {
+                st.started = uplink.is_some();
+                st.phase = if st.started { Phase::Running } else { Phase::Starting };
+                st.uplink = uplink;
                 st.error = None;
-                st.started = true;
                 st.retry_at = None;
+                Ok(())
             }
             Err(e) => {
                 tracing::warn!(error = %e, "the proxy did not start");
                 st.phase = Phase::Error;
                 st.error = Some(e.message().to_owned());
                 st.started = false;
+                st.uplink = None;
                 st.retry_at = Some(Instant::now() + RETRY_AFTER);
+                Err(e)
             }
         }
-        r
     }
 
-    /// Engine start → routes and rules → nft; a failed step undoes the ones before it.
-    async fn start_all(&self, p: &Profile) -> Result<()> {
+    pub async fn refresh_uplink(&self) -> Result<bool> {
+        let uplink = Uplink::current(&self.platform, &self.cfg.lan_interface).await?;
+        let mut st = self.lock();
+        let same = uplink.as_ref().zip(st.uplink.as_ref()).is_some_and(|(now, old)| now.same_path(old));
+        if same {
+            st.uplink = uplink;
+        }
+        Ok(same)
+    }
+
+    pub async fn wait_for_uplink(&self) {
+        if self.lock().firewall {
+            self.firewall_down().await;
+        }
+        let mut st = self.lock();
+        st.phase = Phase::Starting;
+        st.error = None;
+        st.started = false;
+        st.uplink = None;
+        st.retry_at = None;
+    }
+
+    /// The engine and its SOCKS listener must answer before routes and nft go up.
+    async fn start_all(&self, p: &Profile, uplink: &Uplink) -> Result<Option<Uplink>> {
         let req = match request::start(p, self.ports()) {
             Ok(r) => r,
             Err(e) => {
@@ -174,21 +227,46 @@ impl Inner {
             self.stop_all().await;
             return Err(e.context("the proxy engine"));
         }
+        if let Err(e) = self.check_mixed_listener().await {
+            self.stop_all().await;
+            return Err(e);
+        }
+        let current = match Uplink::current(&self.platform, &self.cfg.lan_interface).await {
+            Ok(Some(current)) if current.same_path(uplink) => current,
+            _ => {
+                self.wait_for_uplink().await;
+                return Ok(None);
+            }
+        };
         if let Err(e) = firewall::routes_up().await {
-            firewall::routes_down().await;
-            let _ = self.engine.post("/v1/stop", &Value::Null, SHORT).await;
+            self.stop_all().await;
             return Err(e.context("policy routing"));
         }
         let spec = self.spec(p).await;
         if let Err(e) = firewall::nft(&self.nft_file, &firewall::ruleset(&spec)).await {
-            firewall::routes_down().await;
-            let _ = self.engine.post("/v1/stop", &Value::Null, SHORT).await;
-            self.lock().firewall = false;
+            self.stop_all().await;
             return Err(e);
         }
         self.lock().firewall = true;
         tracing::info!(node = req["name"].as_str().unwrap_or(""), routing = p.routing.as_str(), "proxy running");
-        Ok(())
+        Ok(Some(current))
+    }
+
+    async fn check_mixed_listener(&self) -> Result<()> {
+        let check = async {
+            let addr = SocketAddr::from(([127, 0, 0, 1], self.cfg.mixed_port));
+            let mut stream = TcpStream::connect(addr).await?;
+            stream.write_all(&[5, 1, 0]).await?;
+            let mut reply = [0; 2];
+            stream.read_exact(&mut reply).await?;
+            Ok::<_, std::io::Error>(reply)
+        };
+        match tokio::time::timeout(SHORT, check).await {
+            Ok(Ok([5, 0])) => Ok(()),
+            Ok(Ok(_)) => Err(Error::failed("the local SOCKS5 listener did not accept the greeting")),
+            Ok(Err(e)) => Err(Error::io("the local SOCKS5 listener", &e)),
+            Err(_) => Err(Error::timeout("the local SOCKS5 listener")),
+        }
     }
 
     async fn spec(&self, p: &Profile) -> Spec {

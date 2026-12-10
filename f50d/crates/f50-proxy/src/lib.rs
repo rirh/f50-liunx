@@ -31,6 +31,7 @@ mod socks;
 mod status;
 mod subs;
 mod supervisor;
+mod uplink;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -128,6 +129,7 @@ impl Proxy {
                 phase,
                 error: None,
                 started: false,
+                uplink: None,
                 // a table an earlier f50d left (it was killed) is removed by the first stop or replaced by the start
                 firewall: true,
                 delays: HashMap::new(),
