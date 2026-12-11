@@ -7,7 +7,8 @@ type Props = { form: NodeForm; set: Setter };
 
 export function CredentialFields({ form, set }: Props) {
   if (form.protocol === "onlink") {
-    return <p className="text-sm text-muted-foreground">{t("proxy.form.hint.linkKey")}</p>;
+    return <TextField label={t("proxy.form.field.password")} value={form.password} onChange={set("password")}
+      placeholder={t("proxy.form.required")} invalid={!form.password} secret />;
   }
   return (
     <div className="grid gap-4 sm:grid-cols-2">

@@ -19,13 +19,11 @@ start_service() {
 	procd_open_instance engine
 	procd_set_param command "$BIN" serve --listen 127.0.0.1:17891 --token-file "$DIR/token" \
 		--log /var/log/f50-proxy/core.log --loglevel "$level" --info-stdout \
-		--cache-dir "$DIR/rulesets" --probe-limit 3 --link-key "$DIR/link.key" \
+		--cache-dir "$DIR/rulesets" --probe-limit 3 \
 		--local-socks-listen 0.0.0.0 --local-socks-mark 255
 	procd_set_param respawn 3600 5 0
 	# --info-stdout: status and notes on stdout (daemon.info), trouble on stderr (daemon.err); --cache-dir keeps the
 	# rule catalogue's sets across boots; --probe-limit: at most 3 concurrent delay tests at once;
-	# --link-key: this router's OnLink device key (created at the first start, 0600), sent with subscription
-	# downloads so the gateway serves onlink lines (bound to this device at its first download)
 	# --local-socks-*: the nodes' 本地 SOCKS5 ports listen on every address (fw4 rejects WAN input, so only the LAN
 	# and the USB host reach them) and their node connections carry the gateway mark (never intercepted again)
 	procd_set_param stdout 1

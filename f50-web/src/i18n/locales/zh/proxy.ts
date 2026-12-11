@@ -188,7 +188,6 @@ export default {
       sameAsServer: "默认同地址",
     },
     hint: {
-      linkKey: "不需要 UUID：本机的设备密钥就是凭据。订阅提供方第一次下发时绑定这台设备，换设备要请对方在后台移除旧设备",
     },
   },
   apps: {

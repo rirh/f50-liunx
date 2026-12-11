@@ -194,7 +194,6 @@ const m: Messages["proxy"] = {
       sameAsServer: "Same as the address",
     },
     hint: {
-      linkKey: "No UUID: this device's key is the credential. The provider binds this device at its first download; to move to another device, ask them to remove the old one",
     },
   },
   apps: {

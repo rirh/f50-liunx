@@ -27,10 +27,9 @@ design system.
 - Runs always (procd service `/etc/init.d/f50-proxy`, respawn):
   `f50-proxy serve --listen 127.0.0.1:17891 --token-file /etc/f50d/proxy/token --log /var/log/f50-proxy/core.log
   --loglevel warning --info-stdout --cache-dir /etc/f50d/proxy/rulesets --probe-limit 3
-  --link-key /etc/f50d/proxy/link.key --local-socks-listen 0.0.0.0 --local-socks-mark 255` (the OnLink
-  device key; the gateway serves `onlink://` lines to a device that sent its key, and binds the key to the
-  device for good. The 本地 SOCKS5 ports listen on every address, which fw4 keeps to the LAN and USB zones, and
-  their node connections carry the gateway mark).
+  --local-socks-listen 0.0.0.0 --local-socks-mark 255`. The gateway supplies the router's device password in
+  its OnLink subscription links. The 本地 SOCKS5 ports listen on every address, which fw4 keeps to the LAN and USB zones, and
+  their node connections carry the gateway mark.
   The token file is written by f50d (0600, 32 hex chars) before the service starts. It is idle until `/v1/start`.
 - The loopback API is the client's (`/v1/status`, `/v1/start`, `/v1/stop`, `/v1/connections`,
   `/v1/connections/close`, `/v1/logs`, `/v1/probe`, `/v1/subscription`, `/v1/rules/check`, `/v1/rules/fetch`,

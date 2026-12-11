@@ -45,6 +45,7 @@ export function missingFields(f: NodeForm): string[] {
   const port = Number(f.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) missing.push(t("proxy.form.field.port"));
   if (f.protocol === "onlink") {
+    if (!f.password) missing.push(t("proxy.form.field.password"));
     if (f.security === "reality" && !f.publicKey.trim()) missing.push(t("proxy.form.field.publicKey"));
   } else {
     if (f.protocol === "naive" && (!f.username || f.username.includes(":"))) missing.push(t("proxy.form.field.username"));
@@ -67,7 +68,7 @@ export function parseLink(link: string): NodeForm | null {
       default: return null;
     }
     if (!u.hostname || (u.pathname && u.pathname !== "/")) return null;
-    if (protocol === "onlink" && (u.username || u.password)) return null;
+    if (protocol === "onlink" && (!u.username || u.password)) return null;
     if (protocol === "anytls" && u.password) return null;
     const f = emptyForm(protocol);
     f.originalLink = link;
@@ -77,6 +78,7 @@ export function parseLink(link: string): NodeForm | null {
     const q = u.searchParams;
     f.sni = q.get("sni") || "";
     if (protocol === "onlink") {
+      f.password = decodeURIComponent(u.username);
       const security = q.get("security") || "reality";
       if (security !== "reality" && security !== "tls") return null;
       f.security = security;
@@ -113,10 +115,12 @@ export function buildLink(f: NodeForm, base = f.originalLink): string {
   };
   set("sni", f.sni);
   if (f.protocol === "onlink") {
+    q.delete("reuse");
+    q.delete("longFlow");
     if (previous && (previous.server !== f.server.trim() || Number(previous.port) !== Number(f.port) ||
         previous.security !== f.security || previous.sni !== f.sni.trim() ||
         previous.publicKey !== f.publicKey.trim() || previous.shortId !== f.shortId.trim())) {
-      for (const key of ["reuse", "longFlow", "warm", "bulkReuse"]) q.delete(key);
+      for (const key of ["warm", "bulkReuse"]) q.delete(key);
     }
     q.set("security", f.security);
     if (!q.has("type")) q.set("type", "tcp");
@@ -135,7 +139,7 @@ export function buildLink(f: NodeForm, base = f.originalLink): string {
   }
   const scheme = f.protocol === "naive" ? "naive+https" : f.protocol;
   const user = f.protocol === "naive" ? encodeURIComponent(f.username) + ":" : "";
-  const login = f.protocol === "onlink" ? "" : user + encodeURIComponent(f.password) + "@";
+  const login = user + encodeURIComponent(f.password) + "@";
   const host = f.server.trim().replace(/^\[|\]$/g, "");
   const address = host.includes(":") ? "[" + host + "]" : host;
   const query = q.toString();

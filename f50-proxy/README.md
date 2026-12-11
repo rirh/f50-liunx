@@ -38,7 +38,7 @@ Installed as `/opt/f50/bin/f50-proxy`, run always by procd (`f50d/openwrt/init.d
 ```sh
 f50-proxy serve --listen 127.0.0.1:17891 --token-file /etc/f50d/proxy/token \
   --log /var/log/f50-proxy/core.log --loglevel warning --info-stdout \
-  --cache-dir /etc/f50d/proxy/rulesets --probe-limit 3 --link-key /etc/f50d/proxy/link.key \
+  --cache-dir /etc/f50d/proxy/rulesets --probe-limit 3 \
   --local-socks-listen 0.0.0.0 --local-socks-mark 255
 ```
 
@@ -46,16 +46,14 @@ f50-proxy serve --listen 127.0.0.1:17891 --token-file /etc/f50d/proxy/token \
 every address, so LAN and USB devices can use them as their proxy (fw4 rejects input from the cellular WAN), and
 their node connections carry the gateway mark so the interception of the router's own traffic never catches them.
 
-`--link-key` is the router's OnLink device key (P-256, created at the first start, 0600). The engine sends its
-public half with subscription downloads (`X-Link-Key`); after the account approves this device the gateway serves `onlink://` lines for OnLink over TCP + REALITY/TLS. The binding is for good: a lost key means the
-provider has to remove the device before a new one is accepted, so `/etc/f50d` survives updates.
+The subscription gateway issues an OnLink password for the router's device slot. Each `onlink://` URL carries that password in its userinfo, and the engine uses it to authenticate the TLS or REALITY connection.
 
 For sequential reuse, build `f50-proxy` from matching One Node `app` and `core` revisions that include the feature.
 Update both checkout pins in [the firmware release workflow](../.github/workflows/release.yml) once those revisions
 are published. For a device already running OpenWrt, `make deploy-proxy ONE_NODE=/path/to/one-node` updates just the
-proxy service and binary. Keep `/etc/f50d/proxy/link.key` so the existing subscription device stays authorized.
+proxy service and binary.
 
-Refresh the subscription after updating the binary. The shared core advertises `onlink-long-flow`, `onlink-warm` and `onlink-bulk-reuse`. The gateway adds `warm=1` and `bulkReuse=1` when the node advertises the corresponding capability. The native client applies bulk reuse on higher-latency TCP connections.
+Refresh the subscription after updating the binary. The shared core advertises `onlink`, with `onlink-warm` and `onlink-bulk-reuse` for the optional features. The gateway adds `warm=1` and `bulkReuse=1` when the node advertises the corresponding capability. The native client applies bulk reuse on higher-latency TCP connections.
 
 f50d writes the token file (0600) before the service starts. The engine is idle until f50d sends `/v1/start` with
 `mode: "gateway"`; f50d then installs the nftables table `inet f50_proxy` and the fwmark-1 policy route that bring
