@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { appPack } from "./app-packs";
 import { formatDoc } from "./route-doc";
+import { buildAppPackRule } from "../rules/rule-row";
 import type { Config, Routing } from "../types";
 
 export const BUILTIN_ID = "default";
@@ -22,13 +23,13 @@ export const builtinSummary = (): { what: string; proxy: boolean }[] => [
   { what: t("proxy.rules.builtin.rest"), proxy: true },
 ];
 
-/** A new config starts as the default in editable form: the AI apps on, the rest via the node. */
+/** A new config starts as the default in unified rule form: AI rules first, the rest via the node. */
 export function newConfigText(): string {
-  const apps = ["anthropic", "openai", "gemini"].flatMap((id) => {
+  const rules = ["anthropic", "openai", "gemini"].flatMap((id) => {
     const pack = appPack(id);
-    return pack ? [{ app: id, outbound: "proxy", match: pack.match }] : [];
+    return pack ? [buildAppPackRule(pack, pack.outbound ?? "proxy")] : [];
   });
-  return formatDoc({ apps, final: "proxy" });
+  return formatDoc({ rules, final: "proxy" });
 }
 
 /** A unique default name: 配置 2, 配置 3, … */
@@ -40,6 +41,17 @@ export function nextConfigName(configs: Config[]): string {
   }
 }
 
+/** A unique duplicate name: 配置 副本, 配置 副本 2, … */
+export function duplicateConfigName(baseName: string, configs: Config[]): string {
+  const names = new Set(configs.map((c) => c.name));
+  const first = `${baseName} 副本`;
+  if (!names.has(first)) return first;
+  for (let i = 2; ; i++) {
+    const next = `${baseName} 副本 ${i}`;
+    if (!names.has(next)) return next;
+  }
+}
+
 /** A config added from a link: named after its file (rules.json → rules), else its host. */
 export function nameFromUrl(url: string, configs: Config[]): string {
   let name = "";
@@ -48,7 +60,7 @@ export function nameFromUrl(url: string, configs: Config[]): string {
     const file = decodeURIComponent(
       u.pathname.split("/").filter(Boolean).at(-1) ?? "",
     );
-    name = file.replace(/\.(json|conf|txt)$/i, "") || u.hostname;
+    name = file.replace(/\.(json|conf|list|txt)$/i, "") || u.hostname;
   } catch {
     // not a URL: f50d refuses it anyway
   }

@@ -20,7 +20,7 @@ import { errorMessage } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { ArrowLeftIcon, CheckIcon, CopyIcon, GaugeIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { SelectField, TextField } from "./components/fields";
 import { LocalSocksCard } from "./components/local-socks";
 import {
@@ -34,12 +34,15 @@ import { proxyKeys, saveNode } from "../api";
 import { allNodes, latencyTone } from "../lib/format";
 import {
   buildLink,
+  defaultPort,
   emptyForm,
+  hasTransportOrSecurityCard,
   missingFields,
   type NodeForm,
   parseLink,
   PROTOCOLS,
   type Protocol,
+  UDP_DIRECT_PROTOCOLS,
 } from "../lib/node-form";
 import {
   useAddSubscription,
@@ -126,14 +129,18 @@ function NodeEditor({
   // switching the protocol keeps where the server is and resets the rest
   const changeType = (next: EditorType) => {
     setType(next);
-    if (next === "hysteria2") setVia("");
+    if (next !== "subscription" && UDP_DIRECT_PROTOCOLS.has(next)) setVia("");
     if (next !== "subscription" && next !== form.protocol)
-      setForm((f) => ({
-        ...emptyForm(next),
-        name: f.name,
-        server: f.server,
-        port: f.port,
-      }));
+      setForm((f) => {
+        const fresh = emptyForm(next);
+        return {
+          ...fresh,
+          name: f.name,
+          server: f.server,
+          port:
+            f.port === defaultPort(f.protocol) ? fresh.port : f.port,
+        };
+      });
   };
 
   const submit = () => {
@@ -388,17 +395,25 @@ function NodeEditor({
                 </FieldGroup>
               </CardContent>
             </Card>
-            {form.protocol === "onlink" && (
+            {hasTransportOrSecurityCard(form.protocol) && (
               <Card>
-                <CardHeader><CardTitle>{t("proxy.node.security")}</CardTitle></CardHeader>
-                <CardContent><SecurityFields form={form} set={set} /></CardContent>
+                <CardHeader>
+                  <CardTitle>
+                    {form.protocol === "onlink"
+                      ? t("proxy.node.security")
+                      : t("proxy.node.transportAndSecurity")}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <SecurityFields form={form} set={set} />
+                </CardContent>
               </Card>
             )}
             <Card>
               <CardHeader>
                 <CardTitle>{t("proxy.node.via")}</CardTitle>
                 <CardDescription>
-                  {form.protocol === "hysteria2"
+                  {UDP_DIRECT_PROTOCOLS.has(form.protocol)
                     ? t("proxy.node.viaHintUdp")
                     : t("proxy.node.viaHint")}
                 </CardDescription>

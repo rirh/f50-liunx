@@ -15,7 +15,7 @@ import { t, type Key } from "@/i18n";
 import { reportFormError } from "@/lib/form-error";
 import { formatDuration } from "@/lib/format";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { dataKeys, setDataPower } from "../api";
 import type { DataHold, DataPhase, DataStatus } from "../types";
 

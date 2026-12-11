@@ -164,7 +164,10 @@ pub(crate) fn native_cpu_cooling(platform: &Platform, zones: &[Zone], hottest: i
 
 /// A cpufreq cooling device caps a policy now.
 pub(crate) fn cpu_capped(platform: &Platform) -> bool {
-    cooling_devices(platform).iter().any(|c| c.kind.contains("cpufreq") && c.cur > 0)
+    numbered(&platform.sysfs().path("/sys/class/thermal"), "cooling_device").iter().any(|dir| {
+        read_line(&dir.join("type")).is_some_and(|kind| kind.contains("cpufreq"))
+            && read_num::<u64>(&dir.join("cur_state")).is_some_and(|state| state > 0)
+    })
 }
 
 /// A zone for the CPU page's read-only thermal section.

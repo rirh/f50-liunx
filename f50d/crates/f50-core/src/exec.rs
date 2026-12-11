@@ -6,6 +6,7 @@
 //! went away, a cancelled job) the group is killed too.
 #![allow(unsafe_code)]
 
+use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -33,6 +34,7 @@ pub struct Cmd {
     stdin: Option<Vec<u8>>,
     timeout: Duration,
     max_out: usize,
+    keep_tail: bool,
     leaves_daemon: bool,
 }
 
@@ -81,6 +83,7 @@ impl Cmd {
             stdin: None,
             timeout: Duration::from_secs(15),
             max_out: OUTPUT_MAX,
+            keep_tail: false,
             leaves_daemon: false,
         }
     }
@@ -128,6 +131,15 @@ impl Cmd {
     #[must_use]
     pub fn max_output(mut self, bytes: usize) -> Self {
         self.max_out = bytes;
+        self.keep_tail = false;
+        self
+    }
+
+    /// Keeps the newest `bytes` of stdout instead of the oldest (draining earlier output).
+    #[must_use]
+    pub fn tail_output(mut self, bytes: usize) -> Self {
+        self.max_out = bytes;
+        self.keep_tail = true;
         self
     }
 
@@ -161,7 +173,11 @@ impl Cmd {
                 let _ = sin.shutdown().await;
             });
         }
-        let out = tokio::spawn(read_bounded(child.stdout.take(), self.max_out));
+        let out = if self.keep_tail {
+            tokio::spawn(read_tail(child.stdout.take(), self.max_out))
+        } else {
+            tokio::spawn(read_bounded(child.stdout.take(), self.max_out))
+        };
         let err = tokio::spawn(read_bounded(child.stderr.take(), self.max_out));
 
         let (status, timed_out) = match tokio::time::timeout(self.timeout, child.wait()).await {
@@ -238,6 +254,31 @@ async fn read_bounded<R: AsyncRead + Unpin>(r: Option<R>, max: usize) -> String 
     String::from_utf8_lossy(&kept).into_owned()
 }
 
+async fn read_tail<R: AsyncRead + Unpin>(r: Option<R>, max: usize) -> String {
+    let Some(mut r) = r else { return String::new() };
+    let mut kept = VecDeque::with_capacity(max.min(8192));
+    let mut buf = [0u8; 8192];
+    loop {
+        match r.read(&mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(_) if max == 0 => {}
+            Ok(n) => {
+                if n >= max {
+                    kept.clear();
+                    kept.extend(&buf[n - max..n]);
+                } else {
+                    let overflow = (kept.len() + n).saturating_sub(max);
+                    if overflow > 0 {
+                        kept.drain(..overflow);
+                    }
+                    kept.extend(&buf[..n]);
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(kept.make_contiguous()).into_owned()
+}
+
 /// The program is a regular file with an execute bit.
 pub fn executable(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -269,6 +310,23 @@ mod tests {
         // SAFETY: signal 0 only checks that the process exists
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the background child was killed too");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn tail_output_keeps_newest_bytes() {
+        let short =
+            Cmd::new("/bin/sh").args(["-c", "printf 'hello world'"]).tail_output(64).run().await.expect("short");
+        assert!(short.success());
+        assert_eq!(short.stdout, "hello world");
+
+        let long = Cmd::new("/bin/sh")
+            .args(["-c", "printf 'HEAD-'; head -c 16384 /dev/zero | tr '\\0' 'x'; printf 'TAIL-END'"])
+            .tail_output(12)
+            .run()
+            .await
+            .expect("long");
+        assert!(long.success());
+        assert_eq!(long.stdout, "xxxxTAIL-END");
     }
 
     #[tokio::test]

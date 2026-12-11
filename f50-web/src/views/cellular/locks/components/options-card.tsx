@@ -14,6 +14,7 @@ import {
   FieldSeparator,
 } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "@/i18n";
 import { reportFormError } from "@/lib/form-error";
 import { type OnJob, useLockSet } from "../use-lock-set";
@@ -21,17 +22,27 @@ import { type OnJob, useLockSet } from "../use-lock-set";
 /** EN-DC (a job, no stack restart) and the boot replay switch (saved at once). */
 export function OptionsCard({
   endc,
+  endcRaw,
   autoApply,
   disabled,
   onJob,
 }: {
   endc: boolean | null;
+  endcRaw?: string | null;
   autoApply: boolean;
   disabled: boolean;
   onJob: OnJob;
 }) {
   const endcSet = useLockSet(onJob);
   const replaySet = useLockSet(onJob);
+  let endcHint = t("cellular.locks.options.endcHint");
+  if (endcSet.isPending) {
+    endcHint = t("cellular.locks.options.submitting");
+  } else if (endc == null) {
+    endcHint = endcRaw
+      ? t("cellular.locks.options.endcUnknownRaw", { raw: endcRaw })
+      : t("cellular.locks.options.endcUnknown");
+  }
   return (
     <Card>
       <CardHeader>
@@ -47,35 +58,38 @@ export function OptionsCard({
             data-disabled={disabled || endcSet.isPending}
           >
             <FieldContent>
-              <FieldLabel htmlFor="lock-endc">
+              <FieldLabel id="lock-endc-label">
                 {t("cellular.locks.options.endc")}
               </FieldLabel>
-              <FieldDescription>
-                {endcSet.isPending
-                  ? t("cellular.locks.options.submitting")
-                  : endc == null
-                    ? t("cellular.locks.options.endcUnknown")
-                    : t("cellular.locks.options.endcHint")}
-              </FieldDescription>
+              <FieldDescription>{endcHint}</FieldDescription>
             </FieldContent>
-            <Switch
-              id="lock-endc"
-              checked={endc ?? false}
+            <ToggleGroup
+              type="single"
+              size="sm"
+              variant="outline"
+              spacing={0}
+              aria-labelledby="lock-endc-label"
+              value={endc == null ? "" : endc ? "on" : "off"}
               disabled={disabled || endcSet.isPending}
               aria-busy={endcSet.isPending}
-              onCheckedChange={(on) =>
+              onValueChange={(value) => {
+                if (value !== "on" && value !== "off") return;
                 endcSet.mutate(
                   {
                     kind: "endc",
-                    value: on ? "on" : "off",
-                    title: on
-                      ? t("cellular.locks.options.endcOn")
-                      : t("cellular.locks.options.endcOff"),
+                    value,
+                    title:
+                      value === "on"
+                        ? t("cellular.locks.options.endcOn")
+                        : t("cellular.locks.options.endcOff"),
                   },
                   { onError: (e) => reportFormError(e) },
-                )
-              }
-            />
+                );
+              }}
+            >
+              <ToggleGroupItem value="on">{t("common.state.on")}</ToggleGroupItem>
+              <ToggleGroupItem value="off">{t("common.state.off")}</ToggleGroupItem>
+            </ToggleGroup>
           </Field>
           <FieldSeparator />
           <Field orientation="horizontal" data-disabled={replaySet.isPending}>

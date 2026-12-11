@@ -14,7 +14,7 @@ import { t, type Key } from "@/i18n";
 import { errorMessage, formatAgo, formatTime } from "@/lib/format";
 import { useMutation } from "@tanstack/react-query";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { getIdentity } from "../api";
 import type { ModemIdentity } from "../types";
 

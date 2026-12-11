@@ -21,7 +21,7 @@ import { formatTime } from "@/lib/format";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { SettingRow } from "./setting-row";
 import { infoKey, setTimezone } from "../api";
 import { type TimezoneValues, timezoneSchema, zoneList } from "../schemas";

@@ -43,11 +43,27 @@ Source: `crates/f50-assist/src/carrier_traffic.rs`.
 
 For example, run `ubus call f50.carrier_traffic query '{}'` and read the result with `ubus call f50.carrier_traffic get '{}'`. The query combines recognized figures from complete replies in the carrier's conversation. It saves the latest reading and leaves the SMS in the inbox. Device counters and limits are managed by `f50.traffic`.
 
+## `f50.card`
+
+source: `crates/f50-assist/src/card.rs`
+
+Per-ICCID SIM card profile, plan inquiry, quick carrier SMS commands, renewal history, and temporary 4G SMS window.
+
+- **summary** (read) — Non-sensitive summary of the active SIM card's saved profile (`alias`, `preset`, `plan_name`, `plan_price`, `activated_at`, `expires_at`, `remind_days`, `first_seen_at`), or `null`.
+- **get** (write) — Full SIM card identity (`card_key`, `identity_ready`, `slot`, `iccid`, `imsi`, `imei`, `msisdn`), carrier metadata, plan inquiry state, saved profile, last command/reply, and renewal history. Migrates `"default"` to the real ICCID/IMSI once read.
+- **set_profile** (write) — Updates saved profile fields (`card_key`, `alias`, `preset`, `activated_at`, `plan_name`, `plan_price`, `billing_cycle`, `expires_at`, `remind_days`, `renew_url`, `renew_note`, `renew_sms_number`, `renew_sms_code`, `notes`). `renew_url` must be empty or start with `http://` / `https://`.
+- **query_plan** (write) — Enqueues a single carrier plan SMS (`number`, `code`) and returns updated card details. While sending, `plan.send_job` holds the `f50.job status` id.
+- **send_command** (write) — Enqueues a quick carrier SMS command (`number`, `code`, `label`) and returns updated card details. While sending, `last_command.send_job` holds the job id.
+- **add_renewal** (write) — Records a renewal/top-up entry (`card_key`, `date`, `amount`, `new_expires_at`, `method`, `note`) and updates `expires_at` when `new_expires_at` is set.
+- **delete_renewal** (write) — Deletes a renewal entry (`card_key`, `id`).
+- **sms_window** (write, *job*) — Temporarily switches network mode to `4g`, syncs SMS, optionally sends `number`/`code` (`label`) and waits up to `hold_seconds` (15–300, default 75) for a reply, then restores the previous network mode. Returns `{"job": id}`.
+
 ## `f50.cpu`
 
 source: `crates/f50-system/src/objects.rs`
 
 - **get** (read) — The CPU profile, the policies and the thermal zones.
+  - `heat_alarm` reports the temperature alarm. `throttling` reports active CPU cooling or a guard cap below the profile ceiling. The system status also exposes `cpu_throttling`.
 - **profile** (write) — Applies and saves a CPU profile.
   - fields: `Field::req("name", Rule::Enum(crate::cpu::PROFILES))`
 
@@ -137,8 +153,11 @@ source: `crates/f50-api/src/live.rs`
 source: `crates/f50-modem/src/objects/lock.rs`
 
 - **get** (read) — The network mode, band, cell and EN-DC locks as last read, the replay switch and the last reset.
+  - `requested_mode` is the saved preference. `lock.mode.confirmed_label` gives the mode decoded from both modem settings, or null. Read `f50.modem status` for the serving RAT.
+  - `lock.endc_raw` retains the modem response. `lock.endc` is true for 1, false for 2 and null for an unknown or missing value.
   - fields: `Field::opt("fresh", Rule::Bool)`
 - **set** (write) — One lock change (mode, endc, lte, nr, cell; auto_apply at once), then one stack restart (a job).
+  - A mode job reports `mode_readback` (`matched`, `mismatch`, `unconfirmed`) and `restart_status` (`confirmed`, `skipped`, `unconfirmed`). A matching modem setting alone cannot establish the serving RAT.
   - fields: `Field::req("kind", Rule::Enum(Kind::WORDS)), Field::req("value", Rule::Word { re: "[a-z0-9:,_-]*", max: 127 })`
 - **reset** (write) — Every lock back to automatic, verified (a job).
 
@@ -183,7 +202,7 @@ Proxy and split routing through the engine `/opt/f50/bin/f50-proxy` (its own pro
 URLs and pasted text are secret fields. Engine errors come back as `failed` with the engine's message.
 
 - **status** (read) — The proxy's state, node, traffic counters and groups. Also the live topic `proxy` (2 s).
-  - returns `{enabled, state ("off"|"starting"|"running"|"error"), error|null, routing, config, node: {id, name}|null, since|null, up, down, mem, engine|null, intercept_router, groups: [GroupStatus], health|null}`; `GroupStatus` `{name, type, selected, nodes: [{name, delay_ms|null, alive}]}` (the engine's while running, else from the active config's last check).
+  - returns `{enabled, state ("off"|"starting"|"running"|"error"), error|null, routing, config, node: {id, name}|null, since|null, up, down, mem, engine|null, intercept_router, fail_closed, blocked, groups: [GroupStatus], health|null}`; `GroupStatus` `{name, type, selected, nodes: [{name, delay_ms|null, alive}]}` (the engine's while running, else from the active config's last check).
 - **profile** (write) — The whole profile: subscriptions, nodes, configs and settings.
   - returns `{enabled, routing, selected, subscriptions: [{id, name, url, title, usage, updated_at, error, nodes}], local_nodes, configs (configs[0] the built-in "default"), active_config, group_selections, settings}`.
 - **set** (write) — Turns the proxy on or off, or changes its routing, node or config; applies at once.
@@ -191,7 +210,7 @@ URLs and pasted text are secret fields. Engine errors come back as `failed` with
   - fields: `Field::opt("enabled", Rule::Bool), Field::opt("routing", Rule::Enum(Routing::WORDS)), Field::opt("selected", NODE_ID), Field::opt("active_config", CONFIG_ID),`
 - **settings_set** (write) — Changes the proxy's settings; absent fields are kept.
   - returns `Profile.settings`; `bypass_macs` is a comma list (may be empty). A new `log_level` restarts the engine's service (it takes the level on its command line).
-  - fields: `Field::opt("intercept_router", Rule::Bool), Field::opt("bypass_macs", Rule::Word { re: r"[0-9A-Fa-f:, -]{0,1600}", max: 1600 }), Field::opt("probe_url", URL), Field::opt("subscription_refresh_hours", Rule::Int { min: 0, max: 168 }), Field::opt("rule_sets_url", URL), Field::opt("auto_failover", Rule::Bool), Field::opt("log_level", Rule::Enum(LOG_LEVELS)),`
+  - fields: `Field::opt("intercept_router", Rule::Bool), Field::opt("bypass_macs", Rule::Word { re: r"[0-9A-Fa-f:, -]{0,1600}", max: 1600 }), Field::opt("probe_url", URL), Field::opt("subscription_refresh_hours", Rule::Int { min: 0, max: 168 }), Field::opt("rule_sets_url", URL), Field::opt("auto_failover", Rule::Bool), Field::opt("fail_closed", Rule::Bool), Field::opt("log_level", Rule::Enum(LOG_LEVELS)),`
 - **subscription_add** (write, job) — Adds a subscription and fetches its nodes as a job. Result `{"id", "nodes": n}`.
   - fields: `Field::secret("url", URL, true), Field::opt("name", NAME)`
 - **subscription_update** (write, job) — Fetches one subscription or all again as a job. Result `{"updated": n, "failed": n}`; a failed one keeps its nodes and gets `error`. The selection and front nodes follow the nodes' names.
@@ -229,7 +248,7 @@ URLs and pasted text are secret fields. Engine errors come back as `failed` with
 - **logs** (write) — The engine's log lines after a sequence number. Returns `{epoch, next, lines: [{seq, time, run, level, text}]}`.
   - fields: `Field::opt("epoch", Rule::Word { re: r"[0-9a-z]{0,32}", max: 32 }), Field::opt("after", Rule::Int { min: 0, max: 9_007_199_254_740_991 }),`
 - `URL` is `Rule::Word { re: r"https?://[!-~]{1,2040}", max: 2048 }`, `NAME` `Rule::Text { max_bytes: 192, max_chars: 64 }`, `NODE_ID` `s<n>-<n>|L<n>`, `SUB_ID` `s<n>`, `CONFIG_ID` `default|c<n>`, `LINK` one line of up to 16384 characters.
-- While on, the supervisor (every 5 s) starts the engine again when it is not running f50d's request, takes the interception down while the engine does not answer, refreshes subscriptions every `subscription_refresh_hours`, and (with `auto_failover`) moves off a node the engine reports down to the fastest other node of the same subscription.
+- While on, the supervisor (every 5 s) starts the engine again when it is not running f50d's request, installs a kill-switch `block_ruleset` if `fail_closed` is enabled whenever the node/engine or uplink fails (or removes interception when `fail_closed` is off), refreshes subscriptions every `subscription_refresh_hours`, and (with `auto_failover` and `!fail_closed`) moves off a node the engine reports down to the fastest other node of the same subscription.
 
 ## `f50.remote`
 
@@ -274,7 +293,10 @@ source: `crates/f50-modem/src/objects/sim.rs`
 source: `crates/f50-sms/src/api.rs`
 
 - **list** (write) — Conversations newest first with unread counts, or one conversation's messages (peer).
-  - also returns `sim_storage` and `transport` (`{ims, cs, cs_stat, nas, ready, at}`, each `bool|null`; `ready: false` means the network currently gives the SIM no SMS path at all), as the last sync read them.
+  - `sim_storage` is the capacity and remaining occupancy of the first previously nonempty store, or the first store with capacity. SM is scanned before ME.
+  - `transport` contains cached modem indications. `at` is the sample time in Unix seconds. The nullable booleans `ims`, `cs`, and `nas` indicate SMS over IMS, CS/SGs registration, and 5GS NAS SMS respectively. `ready` is true if any path is indicated, false if all three are explicitly unavailable, and null if none are confirmed and any path is unknown.
+  - `ims_reg` and `ims_ext` preserve the CIREG registration code and numeric functionality mask (hexadecimal on the wire). A registered IMS identity needs the SMS bit `0x4` in a valid mask to indicate SMS. A missing or zero mask on a registered identity leaves SMS capability unknown.
+  - `cs_stat` holds the CREG registration code. `nas_available` and `nas_allowed` hold the two C5GUSMS codes (0 unknown, 1 no, 2 yes). Either explicit no rules out that NAS path. Both yes indicate support. An unreadable field is null. Older daemons omit the additional IMS and NAS fields.
   - Long messages missing parts are returned with `incomplete: {have, total}` and `[...]` in the missing positions.
     A matching late part can update the same message ID and fill its gap while preserving its read status.
   - fields: `Field::opt("page", Rule::Int { min: 1, max: 100_000 }), Field::opt("per_page", Rule::Int { min: 1, max: 100 }), Field::opt("peer", Rule::Text { max_bytes: 64, max_chars: 32 }),`
@@ -288,7 +310,7 @@ source: `crates/f50-sms/src/api.rs`
   - fields: `Field::req("number", Rule::Word { re: r"\+?[0-9]{1,20}", max: 21 }), Field::secret("text", Rule::Body { max_chars: 1530 }, true),`
 - **delete** (write) — Deletes a message or all; with sim, the matching ones in the modem's store too.
   - fields: `Field::req("id", Rule::WordNum { re: "all|[1-9][0-9]{0,8}", max: 9 }), Field::opt("sim", Rule::Bool)`
-- **sync** (write, job) — Restores SMS notifications and moves stored messages into the pool. Returns `{"job":"<id>","started":true}`; poll `f50.job status` for completion or failure.
+- **sync** (write, job) — Restores SMS notifications and scans the SIM and modem stores. Each supported incoming PDU is parked on disk before deletion from its original store. Returns `{"job":"<id>","started":true}`; poll `f50.job status` for completion or failure.
 - **unread** (read) — How many messages the pool holds, and how many are unread.
 - **push** (write) — The Telegram push settings (never the token), the queue and the last outcome.
   - returns `{enabled, token_set, token_hint ("<bot id>:…<last four>"|null), chat_id, api, default_api, proxy, proxy_running, queued, last: {at, ok, id?, error?}|null}`.

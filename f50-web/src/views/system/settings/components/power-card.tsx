@@ -10,7 +10,7 @@ import { t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { useMutation } from "@tanstack/react-query";
 import { PowerIcon, RotateCwIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { poweroff, reboot } from "../api";
 
 export type PowerAction = "reboot" | "poweroff";

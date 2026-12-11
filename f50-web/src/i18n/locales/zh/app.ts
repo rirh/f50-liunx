@@ -13,6 +13,11 @@ export default {
     account: "账户",
     logoutTitle: "退出登录？",
     logoutBody: "退出后需要重新输入 root 密码登录。",
+    searchLabel: "快捷跳转",
+    searchPlaceholder: "搜索页面 / 冲浪卡 / 续费 / 代理…",
+    searchEmpty: "未找到匹配页面",
+    notificationsEmpty: "暂无未读短信",
+    notificationsUnread: "{count} 条未读短信",
   },
   notFound: { title: "404 · 页面不存在", back: "返回仪表盘" },
   login: {

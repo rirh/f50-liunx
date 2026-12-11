@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use crate::{Inner, balance, remote, store};
+use crate::{Inner, balance, card, remote, store};
 
 const EVERY: Duration = Duration::from_secs(4);
 const FILE: &str = "inbox.json";
@@ -64,6 +64,7 @@ pub(crate) async fn run(inner: std::sync::Arc<Inner>, shutdown: CancellationToke
             () = shutdown.cancelled() => return,
             _ = tick.tick() => {}
         }
+        card::settle_sends(&inner).await;
         let Ok(v) = inner.call("f50.sms", "list_unread", json!({ "page": 1, "per_page": 30 })).await else { continue };
         let mut new: Vec<Incoming> = parse(&v);
         let max = new.iter().map(|m| m.id).max();
@@ -85,6 +86,7 @@ pub(crate) async fn run(inner: std::sync::Arc<Inner>, shutdown: CancellationToke
         }
         for m in new {
             let mut consumed = balance::offer(&inner, &m).await;
+            consumed |= card::offer(&inner, &m).await;
             consumed |= remote::offer(&inner, &m).await;
             if consumed {
                 let _ = inner.call("f50.sms", "read", json!({ "id": m.id.to_string() })).await;

@@ -20,11 +20,17 @@ import {
   RefreshCwIcon,
   TimerResetIcon,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { getLogs, getLogsMark, logsKey, logsMarkKey } from "./api";
 import { LogLines } from "./components/log-viewer";
-import { autoRefreshAtom, filterAtom, linesAtom } from "./store";
-import { LINE_OPTIONS, type LineCount } from "./types";
+import { filterLogLines } from "./filter";
+import { autoRefreshAtom, filterAtom, linesAtom, scopeAtom } from "./store";
+import {
+  LINE_OPTIONS,
+  LOG_SCOPES,
+  type LineCount,
+  type LogScope,
+} from "./types";
 
 function download(text: string) {
   const url = URL.createObjectURL(
@@ -45,6 +51,7 @@ function download(text: string) {
  */
 export default function Page() {
   const [lines, setLines] = useAtom(linesAtom);
+  const [scope, setScope] = useAtom(scopeAtom);
   const [auto, setAuto] = useAtom(autoRefreshAtom);
   const [filter, setFilter] = useAtom(filterAtom);
   // wants the `logs` topic while open; it only counts once a fingerprint came (an older f50d has no `logs` topic)
@@ -66,14 +73,10 @@ export default function Page() {
     [query.data],
   );
   const needle = filter.trim().toLowerCase();
+  const activeFilter = !!needle || scope !== "all";
   const shown = useMemo(
-    () =>
-      needle
-        ? all.filter(
-            (l) => l.startsWith("--- ") || l.toLowerCase().includes(needle),
-          )
-        : all,
-    [all, needle],
+    () => filterLogLines(all, scope, needle),
+    [all, scope, needle],
   );
   const text = shown.join("\n");
   const hasText = !!query.data && shown.length > 0;
@@ -101,6 +104,17 @@ export default function Page() {
         follow={text}
         actions={
           <>
+            <TerminalSelect
+              value={scope}
+              onChange={(e) => setScope(e.target.value as LogScope)}
+              aria-label={t("maintenance.logs.toolbar.scopeAria")}
+            >
+              {LOG_SCOPES.map((s) => (
+                <option key={s} value={s}>
+                  {t(`maintenance.logs.scope.${s}`)}
+                </option>
+              ))}
+            </TerminalSelect>
             <TerminalSelect
               value={String(lines)}
               onChange={(e) => setLines(Number(e.target.value) as LineCount)}
@@ -169,7 +183,7 @@ export default function Page() {
             placeholder={t("maintenance.logs.toolbar.filterPlaceholder")}
             aria-label={t("maintenance.logs.toolbar.filterAria")}
             aside={
-              needle
+              activeFilter
                 ? t("maintenance.logs.matched", { count: shown.length })
                 : undefined
             }
@@ -188,7 +202,7 @@ export default function Page() {
           <LogLines
             lines={shown}
             empty={
-              needle
+              activeFilter
                 ? t("maintenance.logs.noMatch")
                 : t("maintenance.logs.empty")
             }

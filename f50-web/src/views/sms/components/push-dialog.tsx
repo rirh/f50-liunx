@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { FormDialog, ResponsiveDialog } from "@/components/f50/form-dialog";
+import { PasswordInput } from "@/components/f50/password-input";
 import { PendingButton } from "@/components/f50/pending-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -19,7 +20,7 @@ import { errorMessage, formatAgo, formatTime } from "@/lib/format";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlertIcon, CircleCheckIcon, SendIcon } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { z } from "zod";
 import { usePush, useSetPush, useTestPush } from "../queries";
 import type { PushChange, PushSettings } from "../types";
@@ -261,10 +262,8 @@ function PushPanel({
                 <FieldLabel htmlFor="push-token">
                   {t("sms.push.token")}
                 </FieldLabel>
-                <Input
-                  {...field}
+                <PasswordInput
                   id="push-token"
-                  type="password"
                   autoComplete="off"
                   spellCheck={false}
                   placeholder={
@@ -274,9 +273,11 @@ function PushPanel({
                         })
                       : "123456789:AAH…"
                   }
-                  className="font-mono text-base sm:text-sm"
                   aria-invalid={fieldState.invalid}
                   disabled={busy}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
                 />
                 <FieldDescription>{t("sms.push.tokenHint")}</FieldDescription>
                 {fieldState.invalid && (

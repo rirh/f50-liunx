@@ -3,14 +3,20 @@ import { SweepShine } from "@/components/ui/sweep-shine";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useAtom } from "jotai";
-import { ZapIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  GlobeIcon,
+  ShieldBanIcon,
+  ZapIcon,
+} from "lucide-react";
 import { NodeFlag } from "./node-flag";
 import { NodeGroup } from "./node-group";
 import { routingLabel } from "../lib/configs";
 import { plainName } from "../lib/country";
 import { latencyTone } from "../lib/format";
-import { groupTypeLabel } from "../lib/route-doc";
+import { groupTypeLabel, RESERVED_OUTBOUNDS } from "../lib/route-doc";
 import { useGroupSelect, useGroupTest } from "../queries";
+import { outboundLabel } from "../rules/outbound";
 import { foldedAtom } from "../store";
 import type { GroupNode, GroupStatus, Routing } from "../types";
 
@@ -72,7 +78,7 @@ function GroupBox({
     groupTypeLabel(group.type),
     group.selected &&
       t("proxy.groups.current", {
-        name: group.selected + (delay ? ` · ${delay}` : ""),
+        name: outboundLabel(group.selected) + (delay ? ` · ${delay}` : ""),
       }),
     note,
   ]
@@ -104,8 +110,9 @@ function GroupBox({
     >
       <div className="divide-y">
         {group.nodes.map((n) => {
+          const isBuiltin = RESERVED_OUTBOUNDS.includes(n.name);
           const selected = n.name === group.selected;
-          const text = delayText(n);
+          const text = isBuiltin ? null : delayText(n);
           const choose = () =>
             pick &&
             !selected &&
@@ -133,15 +140,24 @@ function GroupBox({
                   : pick && "cursor-pointer hover:bg-muted/50",
               )}
             >
-              <NodeFlag name={n.name} />
+              {n.name === "block" ? (
+                <ShieldBanIcon className="size-4 shrink-0 text-destructive" />
+              ) : n.name === "direct" ? (
+                <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground" />
+              ) : n.name === "proxy" ? (
+                <GlobeIcon className="size-4 shrink-0 text-primary" />
+              ) : (
+                <NodeFlag name={n.name} />
+              )}
               <span
                 className={cn(
                   "min-w-0 flex-1 truncate text-sm",
                   selected && "font-medium text-primary",
-                  !n.alive && "text-muted-foreground",
+                  n.name === "block" && "text-destructive",
+                  !isBuiltin && !n.alive && "text-muted-foreground",
                 )}
               >
-                {plainName(n.name)}
+                {isBuiltin ? outboundLabel(n.name) : plainName(n.name)}
               </span>
               {test.isPending ? (
                 <SweepShine className="text-xs">

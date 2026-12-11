@@ -19,7 +19,7 @@ import {
   MemoryStickIcon,
   ThermometerIcon,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import type { DashboardStatus } from "../types";
 
 const ok = <T,>(p: { ok: true; data: T } | { ok: false } | undefined) =>
@@ -206,9 +206,11 @@ export function SystemCard({ s }: { s: DashboardStatus }) {
           value={<AnimatedNumber value={cpu} format={pct(1)} />}
           percent={cpu}
           hint={
-            system?.load
-              ? t("dashboard.device.cores", { n: system.load.n })
-              : undefined
+            system?.cpu_throttling
+              ? t("dashboard.hero.cpuThrottling")
+              : system?.load
+                ? t("dashboard.device.cores", { n: system.load.n })
+                : undefined
           }
         />
         <FillMeter

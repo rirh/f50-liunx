@@ -7,7 +7,7 @@ import { type JobStatus, jobCancel } from "@/lib/jobs";
 import { cn } from "@/lib/utils";
 import { useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import type { RunningJob } from "./use-at-send";
 import type { OutputEntry } from "../types";
 

@@ -15,6 +15,7 @@ use crate::service::{Phase, rfc3339_secs};
 pub(crate) struct Snapshot {
     pub profile: Profile,
     pub phase: Phase,
+    pub blocked: bool,
     pub error: Option<String>,
     pub delays: HashMap<String, Option<i64>>,
 }
@@ -57,6 +58,8 @@ pub(crate) fn view(s: &Snapshot, engine: Option<&Value>) -> Value {
         "mem": engine.and_then(|e| e["mem"].as_u64()).unwrap_or(0),
         "engine": engine.and_then(|e| e["version"].as_str()),
         "intercept_router": p.settings.intercept_router,
+        "fail_closed": p.settings.fail_closed,
+        "blocked": s.blocked,
         "groups": groups,
         "health": e.and_then(|e| e.get("health")).filter(|h| h.is_object()).cloned(),
     })
@@ -72,7 +75,7 @@ mod tests {
         profile
             .local_nodes
             .push(Node { id: "L1".into(), name: "香港 01".into(), link: "x".into(), ..Node::default() });
-        Snapshot { profile, phase, error: Some("boom".into()), delays: HashMap::new() }
+        Snapshot { profile, phase, blocked: false, error: Some("boom".into()), delays: HashMap::new() }
     }
 
     #[test]
@@ -99,6 +102,15 @@ mod tests {
         assert_eq!((v["state"].as_str(), v["error"].as_str()), (Some("error"), Some("boom")));
         let v = view(&snap(true, Phase::Starting), None);
         assert_eq!(v["state"], "starting");
+        assert_eq!(v["fail_closed"], false);
+        assert_eq!(v["blocked"], false);
         assert!(v["error"].as_str().is_some_and(|e| e.contains("not answering")));
+
+        let mut blocked_snap = snap(true, Phase::Running);
+        blocked_snap.profile.settings.fail_closed = true;
+        blocked_snap.blocked = true;
+        let vb = view(&blocked_snap, Some(&engine));
+        assert_eq!(vb["fail_closed"], true);
+        assert_eq!(vb["blocked"], true);
     }
 }

@@ -55,7 +55,7 @@ export default {
       descPoll: "每 3 秒刷新；CPU 占用为两次采样之间的平均值",
       badge: "实时",
       heatTitle: "过热告警",
-      heatDescription: "设备温度过高，CPU 已被限频。请改善散热或降低负载。",
+      heatDescription: "设备触发温度告警。请改善散热或降低负载。",
       usbDevice: "设备模式",
       usbHost: "主机模式",
       speedUnknown: "速率未知",
@@ -188,6 +188,10 @@ export default {
         "设备将在几秒内断电。需要时请按电源键重新开机，再重新登录。",
       toLogin: "返回登录页",
     },
+    theme: {
+      title: "外观主题",
+      description: "选择控制台的浅色或深色外观，立即生效。",
+    },
   },
   cpu: {
     description: "性能模式、调频策略与温控状态",
@@ -195,21 +199,21 @@ export default {
       title: "CPU 性能模式",
       saved: "已保存，开机时自动应用",
       unsaved: "当前使用默认的{profile}模式",
-      throttling: "正在限频",
-      notThrottling: "未限频",
+      throttling: "CPU 温控限频中",
+      notThrottling: "未触发温控限频",
       switched: "已切换到{profile}模式",
       label: { saving: "省电", balanced: "均衡", performance: "性能" },
       short: {
         saving: "频率封顶，最凉快、最省电",
         balanced: "按负载自动升降频",
-        performance: "始终满频，最快也最热",
+        performance: "优先使用当前允许的最高频率",
       },
       text: {
         saving:
           "schedutil 调度，最高频率限制在硬件最高频率约 60% 以内的档位，发热和功耗最低。",
-        balanced: "schedutil 调度，按负载升降频，不限制最高频率。",
+        balanced: "schedutil 调度，按负载升降频，保留温控上限。",
         performance:
-          "performance 调度，始终运行在最高频率，响应最快但发热最大。",
+          "performance 调度，优先使用温控允许的最高频率。",
       },
     },
     clusters: {
@@ -250,8 +254,8 @@ export default {
       ok: "温度正常",
       warm: "偏热",
       hot: "过热",
-      headroom: "距离降频还有 {deg}",
-      atTrip: "已到达降频温度",
+      headroom: "距被动散热触发点还有 {deg}",
+      atTrip: "已达到被动散热触发点",
       throttling: "正在降频散热",
       zones: "各部位温度",
       showAll: "显示全部 {count} 个温区",

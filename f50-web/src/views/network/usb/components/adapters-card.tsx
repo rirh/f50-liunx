@@ -22,7 +22,7 @@ import { errorMessage } from "@/lib/format";
 import { columnHelper } from "@/lib/table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { addAdapter, getAdapters, usbKeys } from "../api";
 import type { UsbAdapter } from "../types";
 

@@ -33,7 +33,7 @@ import { isJobStarted } from "@/lib/jobs";
 import { useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { PlusIcon, RadarIcon, WifiIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { NetworksTable } from "./networks-table";
 import { networksOf, scanNetworks, scanReboot } from "../api";
 import type { ClientStatus, ScanNetwork } from "../types";

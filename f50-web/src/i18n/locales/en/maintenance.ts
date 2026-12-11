@@ -93,7 +93,14 @@ const m: Messages["maintenance"] = {
       reading: "Reading",
       auto: "Auto refresh",
     },
+    scope: {
+      all: "All logs",
+      services: "Services only",
+      errors: "Errors & warnings",
+      kernel: "Kernel only",
+    },
     toolbar: {
+      scopeAria: "Log view",
       filterPlaceholder: "Filter (case-insensitive)",
       filterAria: "Filter logs",
       linesAria: "Lines per log",

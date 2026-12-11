@@ -54,6 +54,8 @@ pub(crate) struct State {
     pub uplink: Option<Uplink>,
     /// The routes and the nft table are in place.
     pub firewall: bool,
+    /// Kill-switch nft table is dropping WAN traffic (`fail_closed` active).
+    pub blocked: bool,
     /// The last delay test of each node by name: `Some(ms)`, `None` when it failed.
     pub delays: HashMap<String, Option<i64>>,
     /// No automatic start before this (after a failed one).
@@ -160,7 +162,7 @@ impl Inner {
         };
         let already_reachable = {
             let st = self.lock();
-            st.firewall && st.uplink.as_ref().is_some_and(|old| uplink.same_path(old))
+            st.firewall && !st.blocked && st.uplink.as_ref().is_some_and(|old| uplink.same_path(old))
         };
         if !already_reachable {
             self.wait_for_uplink().await;
@@ -202,7 +204,10 @@ impl Inner {
     }
 
     pub async fn wait_for_uplink(&self) {
-        if self.lock().firewall {
+        let p = self.profile();
+        if p.enabled && p.settings.fail_closed {
+            self.firewall_block(&p).await;
+        } else if self.lock().firewall {
             self.firewall_down().await;
         }
         let mut st = self.lock();
@@ -213,41 +218,55 @@ impl Inner {
         st.retry_at = None;
     }
 
+    async fn fail_clean(&self, p: &Profile) {
+        if p.enabled && p.settings.fail_closed {
+            self.stop_engine().await;
+            self.firewall_block(p).await;
+        } else {
+            self.stop_all().await;
+        }
+    }
+
     /// The engine and its SOCKS listener must answer before routes and nft go up.
     async fn start_all(&self, p: &Profile, uplink: &Uplink) -> Result<Option<Uplink>> {
         let req = match request::start(p, self.ports()) {
             Ok(r) => r,
             Err(e) => {
-                self.stop_all().await;
+                self.fail_clean(p).await;
                 return Err(e);
             }
         };
         if let Err(e) = self.engine.post("/v1/start", &req, START_TIMEOUT).await {
             // the engine's old instance may be gone with the failed start: nothing may stay intercepted
-            self.stop_all().await;
+            self.fail_clean(p).await;
             return Err(e.context("the proxy engine"));
         }
         if let Err(e) = self.check_mixed_listener().await {
-            self.stop_all().await;
+            self.fail_clean(p).await;
             return Err(e);
         }
         let current = match Uplink::current(&self.platform, &self.cfg.lan_interface).await {
             Ok(Some(current)) if current.same_path(uplink) => current,
             _ => {
+                self.stop_engine().await;
                 self.wait_for_uplink().await;
                 return Ok(None);
             }
         };
         if let Err(e) = firewall::routes_up().await {
-            self.stop_all().await;
+            self.fail_clean(p).await;
             return Err(e.context("policy routing"));
         }
         let spec = self.spec(p).await;
         if let Err(e) = firewall::nft(&self.nft_file, &firewall::ruleset(&spec)).await {
-            self.stop_all().await;
+            self.fail_clean(p).await;
             return Err(e);
         }
-        self.lock().firewall = true;
+        {
+            let mut st = self.lock();
+            st.firewall = true;
+            st.blocked = false;
+        }
         tracing::info!(node = req["name"].as_str().unwrap_or(""), routing = p.routing.as_str(), "proxy running");
         Ok(Some(current))
     }
@@ -285,17 +304,46 @@ impl Inner {
             tracing::warn!(error = %e, "the proxy's nft table was not removed");
         }
         firewall::routes_down().await;
-        self.lock().firewall = false;
+        let mut st = self.lock();
+        st.firewall = false;
+        st.blocked = false;
     }
 
-    /// nft → rules and routes → the engine stopped. Every step runs; failures are logged.
-    pub async fn stop_all(&self) {
-        self.firewall_down().await;
+    /// Installs the kill-switch nft ruleset and removes tproxy routes while keeping `blocked = true`.
+    pub async fn firewall_block(&self, p: &Profile) {
+        firewall::routes_down().await;
+        let spec = self.spec(p).await;
+        if let Err(e) = firewall::nft(&self.nft_file, &firewall::block_ruleset(&spec)).await {
+            tracing::warn!(error = %e, "the proxy's kill-switch nft table was not installed");
+        }
+        let mut st = self.lock();
+        st.firewall = true;
+        st.blocked = true;
+    }
+
+    /// Restores normal tproxy interception and routes atomically over any kill-switch ruleset.
+    pub async fn restore_tproxy(&self, p: &Profile) -> Result<()> {
+        firewall::routes_up().await?;
+        let spec = self.spec(p).await;
+        firewall::nft(&self.nft_file, &firewall::ruleset(&spec)).await?;
+        let mut st = self.lock();
+        st.firewall = true;
+        st.blocked = false;
+        Ok(())
+    }
+
+    async fn stop_engine(&self) {
         match self.engine.post("/v1/stop", &Value::Null, SHORT).await {
             Ok(_) => {}
             Err(e) if crate::client::is_unreachable(&e) => {}
             Err(e) => tracing::warn!(error = %e, "the proxy engine did not stop"),
         }
+    }
+
+    /// nft → rules and routes → the engine stopped. Every step runs; failures are logged.
+    pub async fn stop_all(&self) {
+        self.firewall_down().await;
+        self.stop_engine().await;
     }
 
     /// The engine's status now, `None` when it does not answer.

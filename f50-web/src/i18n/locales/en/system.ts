@@ -60,7 +60,7 @@ const m: Messages["system"] = {
       badge: "Live",
       heatTitle: "Overheating",
       heatDescription:
-        "The device is too hot and the CPU is throttled. Improve cooling or reduce the load.",
+        "The heat alarm is active. Improve cooling or reduce the load.",
       usbDevice: "Device mode",
       usbHost: "Host mode",
       speedUnknown: "Speed unknown",
@@ -196,6 +196,10 @@ const m: Messages["system"] = {
         "Power will be cut in a few seconds. Press the power button to turn it on again, then sign in.",
       toLogin: "Back to sign-in",
     },
+    theme: {
+      title: "Appearance",
+      description: "Choose light or dark mode for the web console.",
+    },
   },
   cpu: {
     description: "Performance mode, frequency policies and thermal status",
@@ -203,8 +207,8 @@ const m: Messages["system"] = {
       title: "CPU performance mode",
       saved: "Saved; applied at boot",
       unsaved: "Using the default mode ({profile})",
-      throttling: "Throttling",
-      notThrottling: "Not throttled",
+      throttling: "CPU thermally throttled",
+      notThrottling: "No thermal throttling",
       switched: "Switched to {profile} mode",
       label: {
         saving: "Power saving",
@@ -214,15 +218,15 @@ const m: Messages["system"] = {
       short: {
         saving: "Frequency capped: coolest, least power",
         balanced: "Scales with load",
-        performance: "Always at full speed: fastest, hottest",
+        performance: "Favors the highest allowed frequency",
       },
       text: {
         saving:
           "schedutil governor, maximum frequency capped at the step within about 60% of the hardware maximum; least heat and power.",
         balanced:
-          "schedutil governor, scales with load, no cap on the maximum frequency.",
+          "The schedutil governor scales with load and respects thermal limits.",
         performance:
-          "performance governor, always at the maximum frequency; fastest response but the most heat.",
+          "The performance governor requests the highest frequency allowed by thermal limits.",
       },
     },
     clusters: {
@@ -265,8 +269,8 @@ const m: Messages["system"] = {
       ok: "Normal",
       warm: "Warm",
       hot: "Hot",
-      headroom: "{deg} below throttling",
-      atTrip: "At the throttling temperature",
+      headroom: "{deg} below a passive cooling threshold",
+      atTrip: "Passive cooling threshold reached",
       throttling: "Throttling to cool down",
       zones: "Temperatures",
       showAll: "Show all {count} zones",

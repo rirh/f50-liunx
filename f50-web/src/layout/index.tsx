@@ -3,6 +3,7 @@ import {
   Fragment,
   Suspense,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import {
@@ -12,11 +13,10 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import { useBuildLog } from "@/components/build-info";
 import { LanguageSwitcher } from "@/components/f50/language-switcher";
-import { AppUpdateChecker } from "@/components/providers/app-update-checker";
 import { LiveProvider } from "@/components/providers/live-provider";
 import { ThemeToggleButton } from "@/components/theme/theme-toggle-button";
+import { AppInfo, formatBuildTime } from "@/components/ui/app-info";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -26,19 +26,43 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import {
+  CommandSearch,
+  type CommandSearchGroup,
+} from "@/components/ui/command-search";
+import { NotificationBell } from "@/components/ui/notification-bell";
+import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { SweepShine } from "@/components/ui/sweep-shine";
+import { Toaster } from "@/components/ui/toast";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { UpdateNotice } from "@/components/ui/update-notice";
 import { useSession } from "@/hooks/use-session";
-import { useTheme } from "@/hooks/use-theme";
 import { t } from "@/i18n";
 import { AppSidebar } from "@/layout/app-sidebar";
 import { NAV, type NavItem, locate } from "@/layout/nav";
 import { PageTransition } from "@/layout/page-transition";
 import { RouteTags } from "@/layout/route-tags";
-import { Toaster } from "sonner";
+import { useUnread } from "@/views/sms/queries";
+import { name as appName, version as appVersion } from "../../package.json";
+
+const PUBLIC_ENV = Object.fromEntries(
+  Object.entries(import.meta.env)
+    .filter(([key]) => key !== "VITE_BUILD_TIME")
+    .sort(([a], [b]) => a.localeCompare(b)),
+);
+
+const APP_INFO: Record<string, unknown> = {
+  [appName]: `v${appVersion}`,
+  "build time": formatBuildTime(import.meta.env.VITE_BUILD_TIME, "Asia/Shanghai"),
+  env: PUBLIC_ENV,
+};
 
 export function PageFallback() {
   return (
@@ -50,18 +74,53 @@ export function PageFallback() {
 
 /** Notices and toasts, shared by the login page and the app shell. */
 export function GlobalChrome() {
-  const { resolvedTheme } = useTheme();
-  useBuildLog();
   return (
     <>
-      <aside
-        aria-label={t("app.notices")}
-        className="fixed right-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-50 flex max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-[23rem] flex-col gap-2 overflow-y-auto p-1 sm:right-4"
-      >
-        <AppUpdateChecker />
-      </aside>
-      <Toaster theme={resolvedTheme} position="top-right" richColors />
+      <AppInfo info={APP_INFO} />
+      <UpdateNotice
+        labels={{
+          title: t("app.pageUpdate.title"),
+          description: t("app.pageUpdate.description"),
+          action: t("app.pageUpdate.action"),
+          updating: t("app.pageUpdate.running"),
+          later: t("app.pageUpdate.later"),
+        }}
+      />
+      <Toaster
+        position="top-right"
+        ripple={false}
+        labels={{ dismiss: t("common.action.close") }}
+      />
     </>
+  );
+}
+
+/** Header unread SMS indicator rendered inside LiveProvider so live topic updates drive the badge. */
+function SmsBell() {
+  const navigate = useNavigate();
+  const unread = useUnread();
+  const count = unread.data?.unread ?? 0;
+  const label =
+    count > 0
+      ? t("app.shell.notificationsUnread", { count })
+      : t("app.shell.notificationsEmpty");
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <NotificationBell
+          count={count}
+          size={32}
+          color="red"
+          onClick={() => navigate("/sms")}
+          labels={{
+            empty: t("app.shell.notificationsEmpty"),
+            unread: (n) => t("app.shell.notificationsUnread", { count: n }),
+          }}
+          className="bg-transparent text-foreground/80 hover:bg-accent hover:text-foreground dark:bg-transparent dark:hover:bg-accent"
+        />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -146,6 +205,26 @@ export function AppLayout() {
     }
   }, [tabs]);
 
+  const searchGroups = useMemo<CommandSearchGroup[]>(
+    () =>
+      NAV.map((group) => ({
+        id: group.title,
+        label: t(group.title),
+        items: group.items.map((item) => ({
+          id: item.path,
+          label: t(item.title),
+          description: item.path,
+          keywords:
+            item.path === "/cellular/sim"
+              ? ["sim", "iccid", "冲浪卡", "续费", "套餐", "充值", "激活"]
+              : item.path === "/proxy"
+                ? ["proxy", "vless", "vmess", "trojan", "ss", "hysteria2", "代理"]
+                : [item.path],
+        })),
+      })),
+    [],
+  );
+
   if (!session)
     return <Navigate to="/login" replace state={{ from: pathname }} />;
 
@@ -177,6 +256,16 @@ export function AppLayout() {
               <SidebarTrigger className="-ml-1 size-8" />
               <Crumbs pathname={pathname} />
               <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                <CommandSearch
+                  size="sm"
+                  label={t("app.shell.searchLabel")}
+                  placeholder={t("app.shell.searchPlaceholder")}
+                  groups={searchGroups}
+                  onSelect={(item) => navigate(item.id)}
+                  labels={{ empty: t("app.shell.searchEmpty") }}
+                  className="hidden w-52 md:block"
+                />
+                <SmsBell />
                 <LanguageSwitcher />
                 <ThemeToggleButton variant="ghost" />
               </div>

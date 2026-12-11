@@ -4,11 +4,13 @@
  * State lives in memory and resets on reload.
  */
 import { ApiError } from "@/lib/ubus";
+import { parseLink } from "./lib/node-form";
 import type {
   Config,
   Conn,
   GroupStatus,
   LogLine,
+  NodeKind,
   Profile,
   ProxyNode,
   ProxyStatus,
@@ -19,26 +21,52 @@ import type {
 const now = () => Math.floor(Date.now() / 1000);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const KIND_MAP: Record<string, { kind: NodeKind; protocol: string }> = {
+  onlink: { kind: "link", protocol: "onlink" },
+  vless: { kind: "vless", protocol: "vless" },
+  vmess: { kind: "vmess", protocol: "vmess" },
+  trojan: { kind: "trojan", protocol: "trojan" },
+  ss: { kind: "ss", protocol: "shadowsocks" },
+  hysteria2: { kind: "hy2", protocol: "hysteria2" },
+  hysteria: { kind: "hysteria", protocol: "hysteria" },
+  tuic: { kind: "tuic", protocol: "tuic" },
+  anytls: { kind: "anytls", protocol: "anytls" },
+  naive: { kind: "naive", protocol: "naive" },
+  shadowtls: { kind: "shadowtls", protocol: "shadowtls" },
+  wireguard: { kind: "wireguard", protocol: "wireguard" },
+  socks5: { kind: "socks5", protocol: "socks5" },
+  http: { kind: "http", protocol: "http" },
+  ssh: { kind: "ssh", protocol: "ssh" },
+};
+
 function node(
   id: string,
   name: string,
   link: string,
   extra: Partial<ProxyNode> = {},
 ): ProxyNode {
-  const scheme = link.slice(0, link.indexOf("://"));
-  const protocol = scheme === "hy2" ? "hysteria2" : scheme === "naive+https" ? "naive" : scheme;
-  if (!["hysteria2", "anytls", "onlink", "naive"].includes(protocol)) throw new Error("Unsupported node protocol");
-  const u = new URL(link);
-  const kind = protocol === "hysteria2" ? "hy2" : protocol === "onlink" ? "link" : protocol === "naive" ? "naive" : "anytls";
+  const parsed = parseLink(link);
+  if (!parsed) throw new Error("Unsupported node protocol");
+  const mapped = KIND_MAP[parsed.protocol];
+  const summary =
+    parsed.protocol === "naive"
+      ? "NaiveProxy / HTTPS / HTTP2"
+      : parsed.protocol === "hysteria2"
+        ? "HYSTERIA2 / UDP"
+        : parsed.protocol === "anytls"
+          ? "ANYTLS / TLS / TCP"
+          : parsed.protocol === "onlink"
+            ? `ONLINK / ${parsed.security.toUpperCase()} / TCP`
+            : `${mapped.protocol.toUpperCase()} / ${parsed.transport.toUpperCase()}`;
   return {
     id,
-    name,
-    kind,
-    protocol,
-    server: u.hostname,
-    port: Number(u.port) || 443,
+    name: name || parsed.name || parsed.server,
+    kind: mapped.kind,
+    protocol: mapped.protocol,
+    server: parsed.server,
+    port: Number(parsed.port) || 443,
     link,
-    summary: protocol === "naive" ? "NaiveProxy / HTTPS / HTTP2" : protocol === "hysteria2" ? "HYSTERIA2 / UDP" : protocol === "anytls" ? "ANYTLS / TLS / TCP" : "ONLINK / " + (u.searchParams.get("security") === "tls" ? "TLS" : "REALITY") + " / TCP",
+    summary,
     problem: null,
     warnings: [],
     via: null,
@@ -47,7 +75,7 @@ function node(
 }
 
 const reality = (host: string, name: string) =>
-  `onlink://${host}:443?security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#${encodeURIComponent(name)}`;
+  `onlink://example-device-secret@${host}:443?security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#${encodeURIComponent(name)}`;
 
 const sub: Subscription = {
   id: "s1",
@@ -70,7 +98,7 @@ const sub: Subscription = {
     node(
       "s1-7",
       "日本 Tokyo Link",
-      "onlink://jp1.example.com:8443?security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#%E6%97%A5%E6%9C%AC%20Tokyo%20Link",
+      "onlink://example-device-secret@jp1.example.com:8443?security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#%E6%97%A5%E6%9C%AC%20Tokyo%20Link",
     ),
     node(
       "s1-5",
@@ -100,7 +128,7 @@ let profile: Profile = {
     node(
       "L2",
       "落地 OnLink",
-      "onlink://198.51.100.4:443?security=tls&sni=node.example.com#OnLink",
+      "onlink://example-device-secret@198.51.100.4:443?security=tls&sni=node.example.com#OnLink",
       { via: "s1-1" },
     ),
   ],
@@ -176,6 +204,7 @@ let profile: Profile = {
     subscription_refresh_hours: 12,
     rule_sets_url: "https://marseo.eu.org/api/v1/one/rules/",
     auto_failover: true,
+    fail_closed: false,
     log_level: "warning",
   },
 };
@@ -237,6 +266,8 @@ function status(): ProxyStatus {
     mem: 38 * 2 ** 20,
     engine: "0.1.0",
     intercept_router: profile.settings.intercept_router,
+    fail_closed: profile.settings.fail_closed ?? false,
+    blocked: false,
     groups: running && profile.routing === "rule" ? groups : [],
     health: running
       ? { online: true, node_ok: true, delay_ms: 88, since: Date.now() - 6e5 }

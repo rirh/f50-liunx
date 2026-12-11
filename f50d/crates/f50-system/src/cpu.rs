@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use f50_core::fsx::{read_line, read_num};
 use f50_core::{Error, Result};
@@ -73,14 +73,14 @@ pub(crate) struct Cpu {
     conf: ConfFile,
     /// policyN -> Hz: the maximum the applied profile set.
     ceilings: Arc<Mutex<BTreeMap<String, u64>>>,
-    /// One apply at a time (an API call and the start must not interleave their writes).
-    apply_lock: Arc<Mutex<()>>,
+    /// Serializes profile and thermal-guard changes to cpufreq policies and the cap marker.
+    policy_lock: Arc<Mutex<()>>,
 }
 
 impl Cpu {
     pub(crate) fn new(platform: Platform) -> Self {
         let conf = ConfFile::new(&platform, "cpu.conf");
-        Cpu { platform, conf, ceilings: Arc::default(), apply_lock: Arc::default() }
+        Cpu { platform, conf, ceilings: Arc::default(), policy_lock: Arc::default() }
     }
 
     /// The saved profile, when one is saved and valid.
@@ -99,22 +99,25 @@ impl Cpu {
         set.or_else(|| read_num(&policy.join("cpuinfo_max_freq")))
     }
 
+    pub(crate) fn lock_policies(&self) -> MutexGuard<'_, ()> {
+        self.policy_lock.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Applies the saved profile or the default at startup.
     pub(crate) fn apply_at_start(&self) {
+        let _lock = self.lock_policies();
         let p = self.profile();
-        // A daemon restart can leave the guard's cap in effect. Keep it until the guard lifts it.
-        let keep_cap = self.platform.paths().run().join(guard::CAP_MARKER).exists();
-        if let Err(e) = self.apply(&p, keep_cap) {
+        if let Err(e) = self.apply(&p) {
             tracing::warn!("cpu profile {p}: {e}");
         }
     }
 
     /// Applies `name` to every policy (best effort per attribute, as the shell did).
-    fn apply(&self, name: &str, keep_cap: bool) -> Result<()> {
+    fn apply(&self, name: &str) -> Result<()> {
         if !PROFILES.contains(&name) {
             return Err(Error::bad_value("name"));
         }
-        let _one = self.apply_lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let keep_cap = self.platform.paths().run().join(guard::CAP_MARKER).try_exists().unwrap_or(true);
         let pols = policies(&self.platform);
         if pols.is_empty() {
             tracing::info!("no cpufreq policies (this kernel has no CPU scaling): nothing to apply");
@@ -135,10 +138,12 @@ impl Cpu {
                 _ => (pick_governor(&pol, "schedutil"), hwmax),
             };
             let max_attr = pol.join("scaling_max_freq");
-            let limit = if keep_cap { read_num::<u64>(&max_attr).map_or(max, |current| current.min(max)) } else { max };
+            let limit = if keep_cap { read_num::<u64>(&max_attr).map(|current| current.min(max)) } else { Some(max) };
             // order matters: min first (never above the current max), then max, then the governor
             let _ = std::fs::write(pol.join("scaling_min_freq"), hwmin.to_string());
-            let _ = std::fs::write(max_attr, limit.to_string());
+            if let Some(limit) = limit {
+                let _ = std::fs::write(max_attr, limit.to_string());
+            }
             if let Some(g) = gov {
                 let _ = std::fs::write(pol.join("scaling_governor"), g);
             }
@@ -149,8 +154,20 @@ impl Cpu {
 
     /// `f50.cpu profile`: apply, then save.
     pub(crate) fn set_profile(&self, name: &str) -> Result<()> {
-        self.apply(name, false)?;
+        let _lock = self.lock_policies();
+        self.apply(name)?;
         self.conf.put("PROFILE", Some(name))
+    }
+
+    /// A kernel cooling device is active, or a guard limit is below the selected profile's ceiling.
+    pub(crate) fn throttling(&self) -> bool {
+        let _lock = self.lock_policies();
+        thermal::cpu_capped(&self.platform)
+            || (self.platform.paths().run().join(guard::CAP_MARKER).exists()
+                && policies(&self.platform).iter().any(|p| {
+                    let current = read_num::<u64>(&p.join("scaling_max_freq"));
+                    current.zip(self.ceiling(p)).is_some_and(|(limit, ceiling)| limit < ceiling)
+                }))
     }
 
     /// `f50.cpu get`: the profile, throttling, the kernel's thermal zones (read only) and every policy, in MHz.
@@ -180,7 +197,8 @@ impl Cpu {
             "profile": self.profile(),
             "saved": self.saved().is_some(),
             "profiles": PROFILES,
-            "throttling": thermal::cpu_capped(&self.platform) || heat_alarm,
+            "heat_alarm": heat_alarm,
+            "throttling": self.throttling(),
             "thermal": thermal::details(&zones),
             "policies": pols,
         })
@@ -225,7 +243,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(pol.join("scaling_governor")).expect("gov"), "schedutil");
         assert_eq!(cpu.ceiling(&pol), Some(1_200_000));
         assert_eq!(cpu.saved().as_deref(), Some("saving"));
-        assert_eq!(cpu.apply("turbo", false).map_err(|e| e.code()), Err(f50_core::Code::BadValue));
+        assert_eq!(cpu.set_profile("turbo").map_err(|e| e.code()), Err(f50_core::Code::BadValue));
         let _ = std::fs::remove_dir_all(&r);
     }
 }

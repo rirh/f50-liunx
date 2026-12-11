@@ -1,36 +1,143 @@
-import { Navigate, useSearchParams } from "react-router-dom";
-import { PageHeader } from "@/components/f50/page-header";
+import { useCallback, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { QueryState } from "@/components/f50/query-state";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { t } from "@/i18n";
+import { CircleAlertIcon } from "lucide-react";
 import { ConfigEditor } from "./components/config-editor";
-import { ConfigList } from "./components/config-list";
-import { isBuiltin } from "../lib/configs";
+import { ConfigSidebar } from "./components/config-sidebar";
+import { isBuiltin, routingLabel } from "../lib/configs";
 import { useProfile } from "../queries";
 
-/** 分流: the configs (/proxy/rules) and one config's editor (/proxy/rules?id=c1); the default is read-only. */
+/** 分流: full-bleed, compact split-routing editor with a single unified rule workspace. */
 export default function RulesPage() {
-  const [params] = useSearchParams();
-  const id = params.get("id");
+  const [params, setParams] = useSearchParams();
+  const requestedId = params.get("id");
   const profile = useProfile();
+
+  const [dirty, setDirty] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [pendingSwitchId, setPendingSwitchId] = useState<string | null>(null);
+
+  const navigateConfig = useCallback(
+    (id: string | null) => {
+      if (id) setParams({ id }, { replace: true });
+      else setParams({}, { replace: true });
+    },
+    [setParams],
+  );
+
+  const requestSelect = (nextId: string) => {
+    if (dirty) {
+      setPendingSwitchId(nextId);
+      return;
+    }
+    navigateConfig(nextId);
+  };
+
   return (
-    <QueryState query={profile} skeletonRows={8}>
-      {(p) => {
-        if (id) {
-          const config = p.configs.find((c) => c.id === id);
-          if (!config || isBuiltin(config))
-            return <Navigate to="/proxy/rules" replace />;
-          return <ConfigEditor key={id} profile={p} config={config} />;
-        }
-        return (
-          <div className="flex flex-col gap-6">
-            <PageHeader
-              title={t("proxy.rules.title")}
-              description={t("proxy.rules.description")}
-            />
-            <ConfigList profile={p} />
-          </div>
-        );
-      }}
-    </QueryState>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <QueryState query={profile} skeletonRows={8}>
+        {(p) => {
+          const selected =
+            (requestedId && p.configs.find((c) => c.id === requestedId)) ||
+            p.configs.find((c) => c.id === p.active_config) ||
+            p.configs[0];
+
+          return (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {p.routing !== "rule" && (
+                <div className="flex shrink-0 items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+                  <CircleAlertIcon className="size-3.5 shrink-0" />
+                  <span className="truncate">
+                    {t("proxy.rules.idleTitle", {
+                      mode: routingLabel(p.routing),
+                    })}
+                  </span>
+                </div>
+              )}
+
+              {selected && (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+                  <ConfigSidebar
+                    profile={p}
+                    selectedId={selected.id}
+                    onSelect={requestSelect}
+                    onCreated={(c) => {
+                      setDirty(false);
+                      navigateConfig(c.id);
+                    }}
+                    onDeleted={(id) => {
+                      if (id === selected.id) {
+                        setDirty(false);
+                        navigateConfig(null);
+                      }
+                    }}
+                    onRefreshed={(id) => {
+                      if (id === selected.id) {
+                        setDirty(false);
+                        setRefreshNonce((n) => n + 1);
+                      }
+                    }}
+                  />
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                    <ConfigEditor
+                      key={`${selected.id}:${refreshNonce}`}
+                      profile={p}
+                      config={selected}
+                      readOnly={isBuiltin(selected)}
+                      onDirtyChange={setDirty}
+                      onNavigateConfig={(id) => {
+                        setDirty(false);
+                        navigateConfig(id);
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        }}
+      </QueryState>
+
+      <AlertDialog
+        open={pendingSwitchId !== null}
+        onOpenChange={(open) => !open && setPendingSwitchId(null)}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("proxy.rules.discardTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("proxy.rules.discardBody")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.action.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const target = pendingSwitchId;
+                setPendingSwitchId(null);
+                setDirty(false);
+                if (target) navigateConfig(target);
+              }}
+            >
+              {t("proxy.rules.discardAction")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 }

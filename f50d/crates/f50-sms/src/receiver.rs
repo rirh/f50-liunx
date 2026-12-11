@@ -248,10 +248,9 @@ async fn receive_failed(svc: &Inner, rx: &mut Rx) {
 async fn on_cmti(svc: &Inner, line: &str) -> Result<()> {
     let (mem, index) = modem::parse_cmti(line).ok_or_else(|| Error::failed("an announcement that does not read"))?;
     let mut s = svc.at.session("sms", svc.cfg.rx_wait).await?;
-    let slot = modem::read_slot(&mut s, mem.as_deref(), index).await?;
+    let slot = modem::read_slot(&mut s, mem, index).await?;
     let Some(slot) = slot else { return Err(Error::not_found("stored message")) };
-    let store = mem.unwrap_or_else(|| "?".into());
-    if park(svc, vec![slot], &store).await?.contains(&index) {
+    if park(svc, vec![slot], mem).await?.contains(&index) {
         modem::delete_slot(&mut s, index).await;
     }
     drop(s);
@@ -298,16 +297,19 @@ async fn park(svc: &Inner, slots: Vec<Slot>, store: &str) -> Result<Vec<u32>> {
 pub(crate) async fn sync(svc: &Inner) -> Result<()> {
     let listed = async {
         let mut s = svc.at.session("sms", svc.cfg.rx_wait).await?;
-        let (mut storage, slots) = modem::list(&mut s).await?;
-        let held = park(svc, slots, &storage.store).await?;
-        let mut moved = 0;
-        for i in held {
-            if modem::delete_slot(&mut s, i).await {
-                moved += 1;
+        let mut scan = modem::StoreScan::new();
+        let mut seen = Vec::new();
+        while let Some((storage, slots)) = scan.next(&mut s).await? {
+            let held = park(svc, slots, &storage.store).await?;
+            let mut moved = 0;
+            for index in held {
+                if modem::delete_slot(&mut s, index).await {
+                    moved += 1;
+                }
             }
+            seen.push((storage, moved));
         }
-        storage.used = storage.used.saturating_sub(moved);
-        Ok::<_, Error>(storage)
+        modem::choose_store(seen).ok_or_else(|| Error::failed("no SMS store was scanned"))
     }
     .await;
     // the waiting parts are looked at whatever the modem did
@@ -326,10 +328,7 @@ async fn refresh_transport(svc: &Inner) {
     if before.as_ref().map(|t| t.ready) != Some(now.ready) {
         match now.ready {
             Some(false) => {
-                tracing::warn!(
-                    "the network gives this SIM no way to carry SMS: nothing can be received or sent; {}",
-                    now.describe()
-                );
+                tracing::warn!("the modem reports no available SMS bearer; {}", now.describe());
             }
             _ => tracing::info!(ready = ?now.ready, "{}", now.describe()),
         }

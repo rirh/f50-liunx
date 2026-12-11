@@ -14,6 +14,11 @@ const m: Messages["app"] = {
     account: "Account",
     logoutTitle: "Sign out?",
     logoutBody: "You will need the root password to sign in again.",
+    searchLabel: "Quick jump",
+    searchPlaceholder: "Search pages, SIM, renewal, proxy…",
+    searchEmpty: "No matching page",
+    notificationsEmpty: "No unread messages",
+    notificationsUnread: "{count} unread messages",
   },
   notFound: { title: "404 · Page not found", back: "Back to the dashboard" },
   login: {

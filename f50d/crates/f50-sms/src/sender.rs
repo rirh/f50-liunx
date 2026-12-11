@@ -41,11 +41,7 @@ pub(crate) async fn run(svc: Arc<Inner>, ctx: JobCtx, out: Outgoing) -> Result<V
     ctx.log(paths.describe());
     *svc.transport.lock().unwrap_or_else(PoisonError::into_inner) = Some(paths.clone());
     submit(svc, &ctx, out).await.map_err(|e| {
-        if paths.ready == Some(false) {
-            e.context("the network gives this SIM no SMS path (IMS, CS, 5G NAS all down)")
-        } else {
-            e
-        }
+        if paths.ready == Some(false) { e.context("the modem reported no available SMS bearer") } else { e }
     })
 }
 

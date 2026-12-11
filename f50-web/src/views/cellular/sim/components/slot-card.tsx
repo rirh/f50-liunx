@@ -6,12 +6,11 @@ import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t, type Key } from "@/i18n";
 import { reportFormError } from "@/lib/form-error";
@@ -46,7 +45,6 @@ export function SlotCard({ sim }: { sim: SimStatus }) {
     <Card>
       <CardHeader>
         <CardTitle>{t("cellular.sim.slot.title")}</CardTitle>
-        <CardDescription>{t("cellular.sim.slot.description")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <KvList
@@ -100,7 +98,6 @@ export function SlotCard({ sim }: { sim: SimStatus }) {
               {t("cellular.sim.slot.internal")}
             </ToggleGroupItem>
           </ToggleGroup>
-          <FieldDescription>{t("cellular.sim.slot.hint")}</FieldDescription>
         </Field>
         <JobSlot
           job={job}

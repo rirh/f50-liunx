@@ -21,7 +21,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { AdbKeyDialog } from "./adb-key-form";
 import { ConfirmDialog } from "../../shared/confirm-dialog";
 import { setAdb, usbKeys } from "../api";

@@ -41,13 +41,15 @@ pub(crate) async fn write_mode(
     inner: &Inner,
     m0: u32,
     m1: &str,
-    prim: &str,
+    prim: Option<&str>,
     secs: u64,
     log: &(dyn Fn(&str) + Sync),
 ) -> bool {
-    let full = format!("AT+SPTESTMODE={m0},{m1},{prim}");
-    let Some(why) = refused(&inner.ctl(&full, secs).await) else { return true };
-    log(&format!("the modem refused {full}: {why}; writing it without the primary-SIM field"));
+    if let Some(prim) = prim {
+        let full = format!("AT+SPTESTMODE={m0},{m1},{prim}");
+        let Some(why) = refused(&inner.ctl(&full, secs).await) else { return true };
+        log(&format!("the modem refused {full}: {why}; writing it without the primary-SIM field"));
+    }
     let short = format!("AT+SPTESTMODE={m0},{m1}");
     match refused(&inner.ctl(&short, secs).await) {
         None => true,
@@ -114,10 +116,11 @@ async fn write_setting(inner: &Arc<Inner>, kind: Kind, value: &str, ctx: &JobCtx
             let digits = |s: Option<&&str>| {
                 s.filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())).map(|v| (*v).to_owned())
             };
-            let m1 = digits(f.get(1)).unwrap_or_else(|| "134".into());
-            let prim = digits(f.get(2)).unwrap_or_else(|| "0".into());
+            let m1 = digits(f.get(1))
+                .ok_or_else(|| Error::failed("Could not read the other SIM's mode; nothing was sent"))?;
+            let prim = digits(f.get(2));
             write(inner, &format!("AT+SP5GRAN={gran}"), ctx).await?;
-            if !write_mode(inner, m0, &m1, &prim, 6, &|l: &str| ctx.log(l)).await {
+            if !write_mode(inner, m0, &m1, prim.as_deref(), 6, &|l: &str| ctx.log(l)).await {
                 return Err(Error::failed(format!("The modem refused a write (AT+SPTESTMODE={m0},{m1})")));
             }
             ctx.log(format!("network mode -> {value} (SPTESTMODE {m0}, SP5GRAN {gran})"));
@@ -132,7 +135,8 @@ async fn write_setting(inner: &Arc<Inner>, kind: Kind, value: &str, ctx: &JobCtx
             state::save(p, kind, value)?;
             if let Some(r) = cached(inner) {
                 let mut r = (*r).clone();
-                r.endc = Some(value == "on");
+                r.endc = None;
+                r.endc_raw = None;
                 store(inner, r);
             }
             Ok((value.to_owned(), false))
@@ -205,27 +209,54 @@ pub(crate) async fn apply(inner: Arc<Inner>, kind: Kind, value: String, ctx: Job
     let mark = inner.restart_mark();
     let (applied, needs_restart) = write_setting(&inner, kind, &value, &ctx).await?;
     let log = |l: &str| ctx.log(l);
-    let restarted = match (&guard, needs_restart) {
+    let restart = match (&guard, needs_restart) {
         (Some(_), true) => radio::sfun_restart(&inner, Phase::Late, &log).await,
-        _ => false,
+        _ => radio::StackRestart::Skipped,
     };
     drop(mark);
     drop(guard);
-    ctx.log(format!("apply {}={applied} done", kind.key()));
-    let reading = read_back(&inner).await;
-    Ok(json!({ "kind": kind.key(), "value": applied, "restarted": restarted, "lock": reading.as_deref() }))
+    let restarted = restart != radio::StackRestart::Skipped;
+    let expected = (kind == Kind::Mode).then(|| mode_pair(&applied));
+    let reading = read_back(&inner, expected).await;
+    let mut result = json!({ "kind": kind.key(), "value": applied, "restarted": restarted, "lock": reading.as_deref() });
+    if let Some(pair) = expected {
+        let readback = match reading.as_ref().and_then(|r| r.mode.work.zip(r.mode.gran)) {
+            Some(actual) if actual == pair => "matched",
+            Some(_) => "mismatch",
+            None => "unconfirmed",
+        };
+        ctx.log(format!("requested mode {applied}, modem setting read-back: {readback}"));
+        result["mode_readback"] = json!(readback);
+        result["restart_status"] = json!(restart);
+    } else {
+        ctx.log(format!("apply {}={applied} done", kind.key()));
+    }
+    Ok(result)
 }
 
-/// The reading after a change: the lock reads lag a restart by a few seconds, so up to ten tries.
-pub(crate) async fn read_back(inner: &Arc<Inner>) -> Option<Arc<LockReading>> {
+/// Lock reads can lag after a restart. Only a reading made by this operation can confirm its write.
+pub(crate) async fn read_back(inner: &Arc<Inner>, expected_mode: Option<(u32, u32)>) -> Option<Arc<LockReading>> {
+    let mut latest = None;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     for n in 0..10 {
         if n > 0 {
             tokio::time::sleep(Duration::from_secs(3)).await;
         }
-        if let Some(r) = read(inner).await {
-            store(inner, r);
-            return cached(inner);
+        let reading = if expected_mode.is_some() {
+            match tokio::time::timeout_at(deadline, read(inner)).await {
+                Ok(r) => r,
+                Err(_) => break,
+            }
+        } else {
+            read(inner).await
+        };
+        if let Some(r) = reading {
+            let matches = expected_mode.is_none_or(|pair| r.mode.work.zip(r.mode.gran) == Some(pair));
+            latest = Some(store(inner, r));
+            if matches {
+                break;
+            }
         }
     }
-    cached(inner)
+    latest
 }

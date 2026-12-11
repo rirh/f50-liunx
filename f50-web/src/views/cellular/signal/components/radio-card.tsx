@@ -18,7 +18,7 @@ import { usePoll } from "@/hooks/use-live";
 import { t } from "@/i18n";
 import { reportFormError } from "@/lib/form-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { JobSlot } from "../../shared/job-slot";
 import { useJobSlot } from "../../shared/use-job-slot";
 import { getStatus, restartModem, setRadio, signalKeys } from "../api";

@@ -1,8 +1,8 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -15,10 +15,10 @@ import {
   FieldSeparator,
 } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
 import { reportFormError } from "@/lib/form-error";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { JobSlot } from "../../shared/job-slot";
 import { useJobSlot } from "../../shared/use-job-slot";
 import { setCardRadio } from "../api";
@@ -50,21 +50,19 @@ export function CardRadioCard({ sim }: { sim: SimStatus }) {
   const rows: {
     slot: CardSlot;
     label: string;
-    desc: string;
+    active?: boolean;
+    desc?: string;
     checked: boolean;
   }[] = [
     {
       slot: "all",
       label: t("cellular.shared.airplane"),
-      desc: t("cellular.sim.radio.airplaneHint"),
       checked: sim.radio.all_off,
     },
     ...([1, 2] as const).map((n) => ({
       slot: String(n) as CardSlot,
-      label:
-        sim.active === n
-          ? t("cellular.sim.radio.cardLabelActive", { n })
-          : t("cellular.sim.radio.cardLabel", { n }),
+      label: t("cellular.sim.radio.cardLabel", { n }),
+      active: sim.active === n,
       desc:
         sim.active === n
           ? t("cellular.sim.radio.now")
@@ -76,7 +74,6 @@ export function CardRadioCard({ sim }: { sim: SimStatus }) {
     <Card>
       <CardHeader>
         <CardTitle>{t("cellular.sim.radio.title")}</CardTitle>
-        <CardDescription>{t("cellular.sim.radio.description")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {sim.busy && (
@@ -90,14 +87,24 @@ export function CardRadioCard({ sim }: { sim: SimStatus }) {
               {i === 1 && <FieldSeparator />}
               <Field orientation="horizontal" data-disabled={disabled}>
                 <FieldContent>
-                  <FieldLabel htmlFor={`sim-radio-${r.slot}`}>
-                    {r.label}
+                  <FieldLabel
+                    htmlFor={`sim-radio-${r.slot}`}
+                    className="flex items-center gap-2"
+                  >
+                    <span>{r.label}</span>
+                    {r.active && (
+                      <Badge variant="secondary" className="text-[11px]">
+                        {t("cellular.sim.radio.activeTag")}
+                      </Badge>
+                    )}
                   </FieldLabel>
-                  <FieldDescription>
-                    {pendingSlot === r.slot
-                      ? t("cellular.shared.saving")
-                      : r.desc}
-                  </FieldDescription>
+                  {(pendingSlot === r.slot || r.desc) && (
+                    <FieldDescription>
+                      {pendingSlot === r.slot
+                        ? t("cellular.shared.saving")
+                        : r.desc}
+                    </FieldDescription>
+                  )}
                 </FieldContent>
                 <Switch
                   id={`sim-radio-${r.slot}`}

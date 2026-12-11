@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/select";
 import { t } from "@/i18n";
 import { allNodes, subscriptionTitle } from "../../lib/format";
-import type { Protocol } from "../../lib/node-form";
+import { type Protocol, UDP_DIRECT_PROTOCOLS } from "../../lib/node-form";
 import type { Profile, ProxyNode } from "../../types";
 
 const NONE = "__none__";
@@ -29,7 +29,7 @@ function reaches(all: ProxyNode[], node: ProxyNode, id: string) {
 
 /**
  * 前置代理 (one-node's `via-page.tsx` as a picker): the node this one connects through. Left out: the node itself,
- * broken nodes, nodes whose own chain comes back here, and all front nodes for Hysteria2 (direct UDP).
+ * broken nodes, nodes whose own chain comes back here, and all front nodes for UDP direct protocols (Hysteria2, Hysteria, TUIC, WireGuard).
  */
 export function ViaField({
   profile,
@@ -46,11 +46,12 @@ export function ViaField({
   onChange: (via: string) => void;
 }) {
   const all = allNodes(profile);
+  const directOnly = UDP_DIRECT_PROTOCOLS.has(protocol);
   const usable = (n: ProxyNode) =>
     n.id !== id &&
     !n.problem &&
     !(id && reaches(all, n, id)) &&
-    protocol !== "hysteria2";
+    !directOnly;
   const sections = [
     { key: "local", title: t("proxy.nodes.local"), nodes: profile.local_nodes },
     ...profile.subscriptions.map((s) => ({

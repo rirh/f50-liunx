@@ -194,21 +194,30 @@ async fn bring_up(inner: &Arc<Inner>) -> Result<()> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StackRestart {
+    Skipped,
+    Unconfirmed,
+    Confirmed,
+}
+
 /// The protocol-stack restart after a lock write (`AT+SFUN=5`, then `AT+SFUN=4`: the sequence the official web UI
 /// uses), so the new setting takes effect. Not done while the card's radio is switched off in its settings: that
 /// would switch it on; the setting is in the modem and applies when the radio comes on (FINDINGS 185). One quick
-/// radio check afterwards; the data watchdog covers the rest. Returns whether the stack was restarted.
-pub(crate) async fn sfun_restart(inner: &Arc<Inner>, phase: Phase, log: &(dyn Fn(&str) + Sync)) -> bool {
+/// radio check afterwards; the data watchdog covers the rest.
+pub(crate) async fn sfun_restart(inner: &Arc<Inner>, phase: Phase, log: &(dyn Fn(&str) + Sync)) -> StackRestart {
     if !sim::radio_allowed(inner, inner.slot) {
         log(
             "the radio of this SIM is switched off in its settings: no stack restart, the setting applies when it is on",
         );
-        return false;
+        return StackRestart::Skipped;
     }
     let t0 = Instant::now();
     log("restarting the protocol stack (SFUN 5 -> 4)");
-    let _ = inner.ctl("AT+SFUN=5", 10).await;
+    let off_ack = inner.ctl("AT+SFUN=5", 10).await.is_ok_and(|r| r.is_ok());
     nap(1).await;
+    let off = off_ack || matches!(cfun(inner).await, Some(0 | 2));
     let _ = inner.ctl("AT+SFUN=4", 30).await;
     nap(3).await;
     if cfun(inner).await != Some(1) {
@@ -229,8 +238,17 @@ pub(crate) async fn sfun_restart(inner: &Arc<Inner>, phase: Phase, log: &(dyn Fn
     if on {
         radio_came_on(inner);
     }
-    log(&format!("stack restarted ({}s), radio {}", t0.elapsed().as_secs(), if on { "on" } else { "checking" }));
-    true
+    if off && on {
+        log(&format!("stack restarted ({}s), radio on", t0.elapsed().as_secs()));
+        StackRestart::Confirmed
+    } else {
+        log(&format!(
+            "stack restart not confirmed ({}s), radio {}",
+            t0.elapsed().as_secs(),
+            if on { "on" } else { "unknown or off" }
+        ));
+        StackRestart::Unconfirmed
+    }
 }
 
 /// The modem reset (`mobile-data sim-reset`): the SFUN 5/3/2/4 sequence, then the card's answer (CPIN READY, up to a

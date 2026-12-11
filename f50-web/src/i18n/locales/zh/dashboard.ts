@@ -100,7 +100,8 @@ export default {
     system: "系统",
     cpu: "CPU",
     memory: "内存",
-    hot: "过热降频",
+    hot: "过热告警",
+    cpuThrottling: "CPU 温控限频",
   },
   data: {
     title: "数据连接",
@@ -193,5 +194,12 @@ export default {
     androidDoneBody:
       "此控制台将不再响应。要回到 Linux：在 Android 中打开 Magisk → 模块 → F50 Linux switch → 操作。",
     toLogin: "返回登录页",
+  },
+  cardExpiry: {
+    defaultName: "SIM 卡套餐",
+    expired: "{name} 已过期 {days} 天",
+    expiring: "{name} 将在 {days} 天后到期（{date}）",
+    hint: "前往 SIM 卡页查看续费方式、发送续约短信或记录续费。",
+    action: "立即续费管理",
   },
 };

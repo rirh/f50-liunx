@@ -1,7 +1,7 @@
 import { t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { ledKey, setLed } from "../api";
 import type { LedKey } from "../types";
 

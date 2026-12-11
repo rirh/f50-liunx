@@ -14,6 +14,7 @@ import { reportFormError } from "@/lib/form-error";
 import { formatAgo, formatTime } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
+import { toast } from "@/components/ui/toast";
 import { getLocks, lockKeys } from "./api";
 import { BandsCard } from "./components/bands-card";
 import { CellCard } from "./components/cell-card";
@@ -21,7 +22,7 @@ import { LocksHelp } from "./components/help-dialog";
 import { ModeCard } from "./components/mode-card";
 import { OptionsCard } from "./components/options-card";
 import { ResetCard } from "./components/reset-card";
-import type { LockStatus } from "./types";
+import type { LockApplyResult, LockStatus } from "./types";
 import { JobSlot } from "../shared/job-slot";
 import { useJobSlot } from "../shared/use-job-slot";
 import { getSim, simKeys } from "../sim/api";
@@ -36,13 +37,22 @@ function Editors({
   onJob: (id: string, t: string) => void;
 }) {
   const r = s.lock;
+  // Older daemons reported every value other than 1 as false, without a raw value to distinguish them.
+  const endc = r?.endc === false && r.endc_raw === undefined ? null : (r?.endc ?? null);
   return (
     <div className="flex flex-col gap-4">
       {r ? (
         <div key={r.ts} className="grid gap-4 lg:grid-cols-2">
-          <ModeCard current={r.mode.label} disabled={disabled} onJob={onJob} />
+          <ModeCard
+            current={r.mode.confirmed_label === undefined ? r.mode.label : r.mode.confirmed_label}
+            requested={s.requested_mode}
+            endc={endc}
+            disabled={disabled}
+            onJob={onJob}
+          />
           <OptionsCard
-            endc={r.endc}
+            endc={endc}
+            endcRaw={r.endc_raw}
             autoApply={s.auto_apply}
             disabled={disabled}
             onJob={onJob}
@@ -147,7 +157,21 @@ export default function LocksPage() {
       )}
       <JobSlot
         job={job}
-        onDone={() => {
+        onDone={(completed) => {
+          const result = completed.result as LockApplyResult | undefined;
+          if (result?.kind === "mode" && result.mode_readback) {
+            const message = t(`cellular.locks.mode.${result.mode_readback}`);
+            const restartHint = !result.restarted
+              ? t("cellular.locks.mode.pendingRestart")
+              : result.restart_status === "unconfirmed"
+                ? t("cellular.locks.mode.unknownRestart")
+                : undefined;
+            if (result.mode_readback !== "matched" || restartHint) {
+              toast.warning(message, { description: restartHint });
+            } else {
+              toast.success(message);
+            }
+          }
           qc.invalidateQueries({ queryKey: lockKeys.get });
           qc.invalidateQueries({ queryKey: ["cellular", "modem"] });
         }}

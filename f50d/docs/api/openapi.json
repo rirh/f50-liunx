@@ -701,6 +701,9 @@
                       "properties": {
                         "data": {
                           "properties": {
+                            "heat_alarm": {
+                              "type": "boolean"
+                            },
                             "policies": {
                               "items": {
                                 "properties": {
@@ -827,6 +830,7 @@
                             }
                           },
                           "required": [
+                            "heat_alarm",
                             "policies",
                             "profile",
                             "profiles",
@@ -3200,6 +3204,9 @@
                                             "conns": {
                                               "type": "integer"
                                             },
+                                            "cpu_throttling": {
+                                              "type": "boolean"
+                                            },
                                             "heat_alarm": {
                                               "type": "boolean"
                                             },
@@ -3352,6 +3359,7 @@
                                           },
                                           "required": [
                                             "conns",
+                                            "cpu_throttling",
                                             "heat_alarm",
                                             "lan_leases",
                                             "load",
@@ -3902,6 +3910,9 @@
                                     "conns": {
                                       "type": "integer"
                                     },
+                                    "cpu_throttling": {
+                                      "type": "boolean"
+                                    },
                                     "heat_alarm": {
                                       "type": "boolean"
                                     },
@@ -4054,6 +4065,7 @@
                                   },
                                   "required": [
                                     "conns",
+                                    "cpu_throttling",
                                     "heat_alarm",
                                     "lan_leases",
                                     "load",
@@ -4195,7 +4207,16 @@
                                   "type": "array"
                                 },
                                 "endc": {
-                                  "type": "boolean"
+                                  "type": [
+                                    "boolean",
+                                    "null"
+                                  ]
+                                },
+                                "endc_raw": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "lte": {
                                   "properties": {
@@ -4215,6 +4236,12 @@
                                 },
                                 "mode": {
                                   "properties": {
+                                    "confirmed_label": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
                                     "gran": {
                                       "type": "integer"
                                     },
@@ -4232,6 +4259,7 @@
                                     }
                                   },
                                   "required": [
+                                    "confirmed_label",
                                     "gran",
                                     "label",
                                     "m1",
@@ -4264,6 +4292,7 @@
                                 "caps",
                                 "cells",
                                 "endc",
+                                "endc_raw",
                                 "lte",
                                 "mode",
                                 "nr",
@@ -4274,6 +4303,12 @@
                             "refreshing": {
                               "type": "boolean"
                             },
+                            "requested_mode": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "reset": {
                               "description": "Only seen as null."
                             }
@@ -4283,6 +4318,7 @@
                             "auto_apply",
                             "lock",
                             "refreshing",
+                            "requested_mode",
                             "reset"
                           ],
                           "type": "object"
@@ -8189,7 +8225,7 @@
     },
     "/f50.sms/list": {
       "post": {
-        "description": "Conversations newest first with unread counts, or one conversation's messages (peer).\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.sms` `list`.",
+        "description": "Conversations newest first with unread counts, or one conversation's messages (peer). Includes the cached SMS bearer indications and their sample time (transport.at, Unix seconds).\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.sms` `list`.",
         "operationId": "sms.list",
         "requestBody": {
           "content": {
@@ -8824,7 +8860,7 @@
     },
     "/f50.sms/sync": {
       "post": {
-        "description": "Restores SMS notifications and moves stored messages into the pool as a job.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.sms` `sync`. Long work: answers `{job}`; poll `f50.job status`.",
+        "description": "Restores SMS notifications and moves stored messages into the pool as a job. Scans SIM and modem storage and deletes each supported incoming PDU from its original slot after parking it on disk.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.sms` `sync`. Long work: answers `{job}`; poll `f50.job status`.",
         "operationId": "sms.sync",
         "responses": {
           "200": {
@@ -9320,6 +9356,9 @@
                                     "conns": {
                                       "type": "integer"
                                     },
+                                    "cpu_throttling": {
+                                      "type": "boolean"
+                                    },
                                     "heat_alarm": {
                                       "type": "boolean"
                                     },
@@ -9472,6 +9511,7 @@
                                   },
                                   "required": [
                                     "conns",
+                                    "cpu_throttling",
                                     "heat_alarm",
                                     "lan_leases",
                                     "load",
@@ -10821,6 +10861,9 @@
                             "conns": {
                               "type": "integer"
                             },
+                            "cpu_throttling": {
+                              "type": "boolean"
+                            },
                             "heat_alarm": {
                               "type": "boolean"
                             },
@@ -10973,6 +11016,7 @@
                           },
                           "required": [
                             "conns",
+                            "cpu_throttling",
                             "heat_alarm",
                             "lan_leases",
                             "load",

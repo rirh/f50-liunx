@@ -109,7 +109,7 @@ pub(crate) async fn reset(inner: Arc<Inner>, ctx: JobCtx) -> Result<Value> {
     let t0 = unix_now();
     result(&inner, "running", t0, json!({}));
     let out = run(&inner, t0, &ctx).await;
-    read_back(&inner).await;
+    read_back(&inner, None).await;
     out
 }
 
@@ -131,7 +131,7 @@ async fn run(inner: &Arc<Inner>, t0: u64, ctx: &JobCtx) -> Result<Value> {
     if write(inner, "AT+SP5GRAN=1", ctx).await.is_err() {
         return Err(failed(inner, t0, ctx, "The modem refused a write", None, Some("AT+SP5GRAN=1")));
     }
-    if !super::apply::write_mode(inner, 134, m1, prim, 6, &|l: &str| ctx.log(l)).await {
+    if !super::apply::write_mode(inner, 134, m1, Some(prim), 6, &|l: &str| ctx.log(l)).await {
         return Err(failed(inner, t0, ctx, "The modem refused a write", None, Some("AT+SPTESTMODE")));
     }
     for cmd in

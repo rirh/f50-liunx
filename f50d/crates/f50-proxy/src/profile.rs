@@ -166,6 +166,8 @@ pub(crate) struct Settings {
     pub subscription_refresh_hours: u32,
     pub rule_sets_url: String,
     pub auto_failover: bool,
+    /// When the node or engine fails while enabled, drop WAN traffic in nftables instead of falling back direct.
+    pub fail_closed: bool,
     /// error | warning | info | debug
     pub log_level: String,
 }
@@ -181,6 +183,7 @@ impl Default for Settings {
             subscription_refresh_hours: 12,
             rule_sets_url: DEFAULT_RULE_SETS.into(),
             auto_failover: true,
+            fail_closed: false,
             log_level: "warning".into(),
         }
     }
@@ -375,6 +378,7 @@ mod tests {
         assert!(p.group_selections.contains_key("c1") && !p.group_selections.contains_key("gone"));
         assert_eq!(p.settings.log_level, "warning");
         assert!(p.settings.auto_failover, "absent settings take their defaults");
+        assert!(!p.settings.fail_closed);
         let names: Vec<_> = p.nodes().map(|n| n.name.as_str()).collect();
         assert_eq!(names, ["HK", "HK (2)"]);
         assert_eq!(p.first_usable().as_deref(), Some("s1-1"));

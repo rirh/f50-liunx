@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { type Key, t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { STATUS_KEY, setDataPower, setWifiPower } from "../api";
 import type { DataInfo, OnOff, WifiInfo } from "../types";
 

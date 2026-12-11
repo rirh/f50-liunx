@@ -55,7 +55,7 @@ pub use modules::dele::DelegateState;
 pub use report::{Outcome, StageReport, Step};
 pub use slot::Slot;
 pub use vendor::daemons::VendorDaemon;
-pub use wcn::{WcnEvent, WcnOutcome};
+pub use wcn::{WcnEvent, WcnOutcome, disable_armlog as disable_wcn_armlog};
 
 /// A boot stage, in the order procd runs them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -201,7 +201,7 @@ impl Hw {
     /// A `misc` hotplug event: the Wi-Fi firmware's reset reopens Wi-Fi once. The hotplug script must not wait for
     /// it (procd runs hotplug scripts one at a time).
     pub async fn hotplug_wcn(&self, ev: &WcnEvent) -> Result<WcnOutcome> {
-        wcn::reopen(&self.dev(&self.inner.cfg.wcn_lock), &self.dev("/proc"), ev).await
+        wcn::reopen(self.platform().paths(), &self.dev(&self.inner.cfg.wcn_lock), &self.dev("/proc"), ev).await
     }
 
     /// Loads the IPA delegate once `attached()` (the modem's `AT+CGATT?` answer is `1`) says the packet domain is

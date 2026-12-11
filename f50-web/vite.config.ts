@@ -1,7 +1,26 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+const pkg = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
+
+function appVersionManifest(buildTime: string, version: string): Plugin {
+  const payload = `${JSON.stringify({ build: buildTime, version })}\n`;
+  return {
+    name: "app-version-manifest",
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "app-version.json",
+        source: payload,
+      });
+    },
+  };
+}
 
 const headers = {
   "Content-Security-Policy": "frame-ancestors 'none'",
@@ -18,7 +37,7 @@ export default defineConfig(() => {
   return {
     base: "/",
     build: { assetsDir: "assets/f50-web" },
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), appVersionManifest(buildTime, pkg.version)],
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
     },

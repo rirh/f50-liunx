@@ -2,10 +2,11 @@ import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/f50/page-header";
 import { PendingButton } from "@/components/f50/pending-button";
 import { QueryState } from "@/components/f50/query-state";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { PlusIcon, RefreshCwIcon } from "lucide-react";
+import { PlusIcon, RefreshCwIcon, ShieldAlertIcon } from "lucide-react";
 import { ConnectHero } from "./components/connect-hero";
 import { GroupsStatus } from "./components/groups-status";
 import { NodesSection } from "./components/nodes-section";
@@ -54,6 +55,13 @@ export default function ProxyPage() {
       <QueryState query={profile} skeletonRows={8}>
         {(p) => (
           <div className="flex min-w-0 flex-col gap-4 md:gap-5">
+            {status.data?.blocked && (
+              <Alert variant="destructive">
+                <ShieldAlertIcon />
+                <AlertTitle>{t("proxy.page.blockedTitle")}</AlertTitle>
+                <AlertDescription>{t("proxy.page.blockedBody")}</AlertDescription>
+              </Alert>
+            )}
             <ConnectHero profile={p} />
             <GroupsStatus
               groups={status.data?.groups ?? []}

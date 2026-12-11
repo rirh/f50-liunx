@@ -27,7 +27,7 @@ import { reportFormError } from "@/lib/form-error";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { dataKeys, setData } from "../api";
 import { type DataForm, dataSchema } from "../schema";
 import type {

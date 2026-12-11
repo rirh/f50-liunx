@@ -177,10 +177,7 @@ pub(crate) async fn load_wifi(p: &Platform, krel: &str, steps: &mut Steps) {
             .failed("wifi-drivers", format!("loaded {}; no wlan0 after {}s", t.loaded.join(" "), WLAN0_WAIT.as_secs()));
         return;
     }
-    let armlog = p.paths().sys("/proc/mdbg/at_cmd");
-    if armlog.exists() {
-        let _ = std::fs::write(&armlog, "at+armlog=0\r");
-    }
+    crate::wcn::disable_armlog(p.paths());
     let waited = start.elapsed().as_secs();
     if t.loaded.is_empty() {
         steps.skipped("wifi-drivers", format!("loaded already; wlan0 after {waited}s"));

@@ -4,7 +4,7 @@ import { t, type Key } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PowerIcon, PowerOffIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { powerWifi, wifiKeys } from "../api";
 import type { WifiInfo, WifiPowerResult } from "../types";
 

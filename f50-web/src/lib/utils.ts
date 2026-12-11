@@ -9,7 +9,7 @@ export type Tone = "success" | "info" | "warning" | "danger";
 
 /**
  * A temperature's tone, by the SoC's operating bands: cool below 50 °C, normal load to 70 °C, warm (the dashboard's
- * "running warm") to 85 °C, and hot from 85 °C, where f50d's thermal guard caps the CPU and raises the heat alarm.
+ * "running warm") to 85 °C, and hot from 85 °C, the default heat-alarm threshold.
  */
 export const tempTone = (c: number | null | undefined): Tone | undefined =>
   c == null

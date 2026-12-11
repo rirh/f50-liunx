@@ -6,7 +6,7 @@ import { errorMessage } from "@/lib/format";
 import { ApiError } from "@/lib/ubus";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSetAtom, useStore } from "jotai";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import {
   addSubscription,
   closeConnections,

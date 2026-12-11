@@ -1,6 +1,7 @@
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { BrandMark } from "@/components/f50/brand-mark";
 import { LanguageSwitcher } from "@/components/f50/language-switcher";
+import { PasswordInput } from "@/components/f50/password-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,7 +33,7 @@ import {
   SignalIcon,
   SquareTerminalIcon,
 } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { useBackdrop } from "./backdrop";
 
@@ -144,17 +145,24 @@ export default function LoginPage() {
                   />
                   <FieldError errors={[form.formState.errors.username]} />
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="password">
-                    {t("app.login.password")}
-                  </FieldLabel>
-                  <Input
-                    id="password"
-                    type="password"
-                    autoComplete="current-password"
-                    {...form.register("password")}
-                  />
-                </Field>
+                <Controller
+                  control={form.control}
+                  name="password"
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel htmlFor="password">
+                        {t("app.login.password")}
+                      </FieldLabel>
+                      <PasswordInput
+                        id="password"
+                        autoComplete="current-password"
+                        value={field.value}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
+                      />
+                    </Field>
+                  )}
+                />
                 <Button
                   type="submit"
                   disabled={signIn.isPending}

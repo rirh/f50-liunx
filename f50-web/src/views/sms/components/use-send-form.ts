@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/ubus";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { z } from "zod";
 import { sendSms, smsKeys } from "../api";
 import { NUMBER_RE, smsTextProblem } from "../lib/encoding";

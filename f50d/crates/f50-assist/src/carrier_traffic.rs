@@ -166,7 +166,8 @@ fn parse(text: &str, at: u64) -> [Reading; 2] {
             } else if label.contains("剩余") {
                 reading.carried_over = None;
                 &mut reading.remaining
-            } else if ["已用", "已使用", "已消耗", "使用量", "累计使用"].iter().any(|&part| label.contains(part)) {
+            } else if ["已用", "已使用", "已消耗", "使用量", "累计使用"].iter().any(|&part| label.contains(part))
+            {
                 &mut reading.used
             } else if ["总量", "总流量", "合计", "流量共", "流量总计", "流量包含"]
                 .iter()

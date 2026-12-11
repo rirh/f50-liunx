@@ -19,6 +19,8 @@ export function OutboundSelect({
   groups,
   nodes,
   block = true,
+  disabled = false,
+  compact = false,
   label,
   className,
 }: {
@@ -29,19 +31,22 @@ export function OutboundSelect({
   nodes: string[];
   /** 拦截 (outbound block); not for final. */
   block?: boolean;
+  disabled?: boolean;
+  compact?: boolean;
   label: string;
   className?: string;
 }) {
   const missing = outboundKind(value, groups, nodes) === "missing";
   const builtins = BUILTIN_OUTBOUNDS.filter((o) => block || o !== "block");
   return (
-    <Select value={value} onValueChange={onChange}>
+    <Select value={value} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger
         size="sm"
         aria-label={label}
         aria-invalid={missing || undefined}
         className={cn(
           "max-w-40 min-w-0",
+          compact && "rounded-md px-2 py-0 text-xs data-[size=sm]:h-6",
           missing && "text-destructive",
           className,
         )}

@@ -14,8 +14,26 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use f50_core::exec::Cmd;
+use f50_core::paths::Paths;
 use f50_core::{Error, Result};
 use serde::Serialize;
+
+/// Disables Marlin3 firmware ARM log output so `mdbg_ring_write` does not flood dmesg.
+pub fn disable_armlog(paths: &Paths) {
+    let at_cmd = paths.sys("/proc/mdbg/at_cmd");
+    if at_cmd.exists() {
+        let _ = std::fs::write(&at_cmd, "at+armlog=0\r");
+    }
+    for dir in ["/sys/class/misc", "/sys/devices/platform"] {
+        let Ok(entries) = std::fs::read_dir(paths.sys(dir)) else { continue };
+        for entry in entries.flatten() {
+            let status = entry.path().join("armlog_status");
+            if status.is_file() {
+                let _ = std::fs::write(&status, "0");
+            }
+        }
+    }
+}
 
 /// A `misc` hotplug event, as procd passes it (`ACTION`, `SOURCE`, `EVENT`).
 #[derive(Debug, Clone, Default)]
@@ -68,7 +86,7 @@ impl Drop for Lock {
     }
 }
 
-pub(crate) async fn reopen(lock: &Path, proc_dir: &Path, ev: &WcnEvent) -> Result<WcnOutcome> {
+pub(crate) async fn reopen(paths: &Paths, lock: &Path, proc_dir: &Path, ev: &WcnEvent) -> Result<WcnOutcome> {
     if !ev.is_fw_error() {
         return Ok(WcnOutcome::Ignored);
     }
@@ -81,6 +99,7 @@ pub(crate) async fn reopen(lock: &Path, proc_dir: &Path, ev: &WcnEvent) -> Resul
     let wifi = |a: &str| Cmd::new("/sbin/wifi").arg(a).timeout(Duration::from_secs(60)).ok();
     let down = wifi("down").await;
     wifi("up").await.map_err(|e| e.context("wifi up"))?;
+    disable_armlog(paths);
     if let Err(e) = down {
         tracing::warn!("wifi down: {e}");
     }
@@ -154,5 +173,22 @@ mod tests {
         assert!(Lock::take(&lock, &proc_dir).is_some(), "the holder is gone: taken over");
         assert!(!WcnEvent { action: "add".into(), source: "unisocwl".into(), event: "FW_ERROR".into() }.is_fw_error());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn disable_armlog_writes_proc_and_sysfs() {
+        let root = std::env::temp_dir().join(format!("f50-hw-armlog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let at_cmd = root.join("proc/mdbg/at_cmd");
+        let sysfs = root.join("sys/class/misc/wcn_misc/armlog_status");
+        std::fs::create_dir_all(at_cmd.parent().expect("parent")).expect("mkdir");
+        std::fs::create_dir_all(sysfs.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&at_cmd, "").expect("write");
+        std::fs::write(&sysfs, "1").expect("write");
+
+        disable_armlog(&Paths::new(&root));
+        assert_eq!(std::fs::read_to_string(&at_cmd).expect("read"), "at+armlog=0\r");
+        assert_eq!(std::fs::read_to_string(&sysfs).expect("read"), "0");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

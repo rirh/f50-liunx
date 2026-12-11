@@ -92,7 +92,12 @@ export const NAV: NavGroup[] = [
     title: "nav.group.proxy",
     items: [
       { title: "nav.page.proxy", path: "/proxy", icon: GlobeLockIcon },
-      { title: "nav.page.proxyRules", path: "/proxy/rules", icon: SplitIcon },
+      {
+        title: "nav.page.proxyRules",
+        path: "/proxy/rules",
+        icon: SplitIcon,
+        fullBleed: true,
+      },
       {
         title: "nav.page.proxyData",
         path: "/proxy/data",

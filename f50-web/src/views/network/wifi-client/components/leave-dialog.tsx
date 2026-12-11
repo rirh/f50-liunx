@@ -8,7 +8,7 @@ import { t, type Key } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { useMutation } from "@tanstack/react-query";
 import { LogOutIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { leaveNetwork } from "../api";
 import type { LeaveArgs } from "../types";
 

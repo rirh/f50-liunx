@@ -38,6 +38,7 @@ const SETTINGS_SET: &[Field] = &[
     Field::opt("subscription_refresh_hours", Rule::Int { min: 0, max: 168 }),
     Field::opt("rule_sets_url", URL),
     Field::opt("auto_failover", Rule::Bool),
+    Field::opt("fail_closed", Rule::Bool),
     Field::opt("log_level", Rule::Enum(LOG_LEVELS)),
 ];
 const SUB_ADD: &[Field] = &[Field::secret("url", URL, true), Field::opt("name", NAME)];
@@ -146,6 +147,7 @@ pub(crate) fn object(proxy: &Proxy) -> Object {
                 subscription_refresh_hours: p.int("subscription_refresh_hours").and_then(|h| u32::try_from(h).ok()),
                 rule_sets_url: s(&p, "rule_sets_url"),
                 auto_failover: p.bool("auto_failover"),
+                fail_closed: p.bool("fail_closed"),
                 log_level: s(&p, "log_level"),
             };
             x.settings_set(c).await

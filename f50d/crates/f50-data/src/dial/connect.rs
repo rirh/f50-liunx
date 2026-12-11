@@ -14,10 +14,9 @@ use tokio::time::{Instant, sleep, timeout_at};
 use super::address::{first_contrdp, iid_of_cgpaddr};
 use crate::radio::{self, reg_stat};
 
-/// Registered (home or roaming) within `wait`. nr0 announces every change at once (`+CEREG: <stat>[,...]`, the
-/// unsolicited form, whose first field is the stat); `AT+CEREG?` every 5 s is the fallback for a modem that announces
-/// nothing (the query form, whose second field is). A reconnect after a lost context is registered all along: the
-/// first query goes at once. A radio sequence of the modem service (a lock apply, a SIM switch) ends the wait.
+/// Registered (home or roaming) on EPS or 5GS within `wait`. Registration indications carry the status first;
+/// polling covers a missed indication or a registration that predates the dial. In a query the status is second.
+/// The first query goes at once. A radio sequence of the modem service (a lock apply, a SIM switch) ends the wait.
 pub(crate) async fn wait_registered(at: &At, modem: &Modem, wait: Duration) -> bool {
     let mut urcs = at.urcs();
     let end = Instant::now() + wait;
@@ -28,7 +27,9 @@ pub(crate) async fn wait_registered(at: &At, modem: &Modem, wait: Duration) -> b
             return false;
         }
         if Instant::now() >= next_query {
-            if radio::registered(reg_stat(at, "AT+CEREG?").await) {
+            if radio::registered(reg_stat(at, "AT+CEREG?").await)
+                || radio::registered(reg_stat(at, "AT+C5GREG?").await)
+            {
                 return true;
             }
             next_query = Instant::now() + Duration::from_secs(5);
@@ -36,7 +37,7 @@ pub(crate) async fn wait_registered(at: &At, modem: &Modem, wait: Duration) -> b
         let until = next_query.min(end);
         match timeout_at(until, urcs.recv()).await {
             Ok(Ok(u)) => {
-                if let Some(v) = u.line.strip_prefix("+CEREG:") {
+                if let Some(v) = u.line.strip_prefix("+CEREG:").or_else(|| u.line.strip_prefix("+C5GREG:")) {
                     let stat = v.split(',').next().and_then(|s| s.trim().parse::<u8>().ok());
                     if radio::registered(stat) {
                         return true;

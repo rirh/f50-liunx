@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { FormDialog } from "@/components/f50/form-dialog";
+import { PasswordInput } from "@/components/f50/password-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -170,13 +171,14 @@ export function JoinDialog({
                 <FieldLabel htmlFor="join-password">
                   {t("network.client.join.password")}
                 </FieldLabel>
-                <Input
+                <PasswordInput
                   id="join-password"
-                  type="password"
                   autoComplete="off"
                   disabled={open}
                   aria-invalid={fieldState.invalid}
-                  {...field}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
                 />
                 {fieldState.error ? (
                   <FieldError errors={[fieldState.error]} />

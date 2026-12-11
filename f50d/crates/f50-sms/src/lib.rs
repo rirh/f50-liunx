@@ -219,15 +219,17 @@ impl Sms {
                 .into_iter()
                 .collect();
             let mut s = self.inner.at.session("sms", Duration::from_secs(15)).await?;
-            let (_, slots) = modem::list(&mut s).await?;
-            let pairs: Vec<(u32, String)> = slots.into_iter().map(|s| (s.index, s.pdu)).collect();
-            for (fp, idx) in pool::sim_messages(&pairs) {
-                if fps.contains(&fp) {
-                    for i in idx {
-                        if modem::delete_slot(&mut s, i).await {
-                            sim_deleted += 1;
-                        } else {
-                            tracing::warn!(slot = i, "the modem kept a stored message");
+            let mut scan = modem::StoreScan::new();
+            while let Some((storage, slots)) = scan.next(&mut s).await? {
+                let pairs: Vec<(u32, String)> = slots.into_iter().map(|s| (s.index, s.pdu)).collect();
+                for (fp, idx) in pool::sim_messages(&pairs) {
+                    if fps.contains(&fp) {
+                        for i in idx {
+                            if modem::delete_slot(&mut s, i).await {
+                                sim_deleted += 1;
+                            } else {
+                                tracing::warn!(store = %storage.store, slot = i, "the modem kept a stored message");
+                            }
                         }
                     }
                 }

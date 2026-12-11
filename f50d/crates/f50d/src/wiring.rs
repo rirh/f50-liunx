@@ -22,8 +22,8 @@ pub fn start(s: &Services, platform: &Platform, cfg: &Config, tracker: &TaskTrac
     let proxy = s.proxy.clone();
     s.sms.set_local_proxy(Arc::new(move || proxy.local_proxy()));
     tracker.spawn(leds(s.clone(), platform.clone(), shutdown.clone()));
-    tracker.spawn(keys(s.clone(), cfg.factory_reset, shutdown.clone()));
-    tracker.spawn(net_boot(s.clone(), shutdown.clone()));
+    tracker.spawn(keys(s.clone(), platform.clone(), cfg.factory_reset, shutdown.clone()));
+    tracker.spawn(net_boot(s.clone(), platform.clone(), shutdown.clone()));
     if cfg.adbd {
         s.net.adbd_start();
     }
@@ -84,7 +84,7 @@ async fn leds(s: Services, platform: Platform, shutdown: CancellationToken) {
 }
 
 /// The keys: the Wi-Fi key toggles the hotspot; the factory reset only when `/etc/config/f50d` allows it.
-async fn keys(s: Services, factory_reset: bool, shutdown: CancellationToken) {
+async fn keys(s: Services, platform: Platform, factory_reset: bool, shutdown: CancellationToken) {
     let mut actions = s.system.button_actions();
     loop {
         let a = tokio::select! {
@@ -93,7 +93,10 @@ async fn keys(s: Services, factory_reset: bool, shutdown: CancellationToken) {
         };
         match a {
             Ok(ButtonAction::WifiToggle) => match s.net.hotspot_toggle().await {
-                Ok(state) => tracing::info!(state, "Wi-Fi key: hotspot toggled"),
+                Ok(state) => {
+                    tracing::info!(state, "Wi-Fi key: hotspot toggled");
+                    f50_hw::disable_wcn_armlog(platform.paths());
+                }
                 Err(e) => tracing::warn!(error = %e, "Wi-Fi key: hotspot not toggled"),
             },
             Ok(ButtonAction::FactoryReset) if factory_reset => factory_reset_now().await,
@@ -119,7 +122,7 @@ async fn factory_reset_now() {
 }
 
 /// The network's part of the boot, in the order the shell's init scripts had it.
-async fn net_boot(s: Services, shutdown: CancellationToken) {
+async fn net_boot(s: Services, platform: Platform, shutdown: CancellationToken) {
     let net = s.net;
     let step = async move {
         match net.boot_wifi_config().await {
@@ -168,6 +171,7 @@ async fn net_boot(s: Services, shutdown: CancellationToken) {
             tracing::warn!("Wi-Fi did not come up; restarting it once");
             let _ = f50_core::exec::Cmd::new("/sbin/wifi").timeout(Duration::from_secs(60)).run().await;
         }
+        f50_hw::disable_wcn_armlog(platform.paths());
         net.usb_rebind_if_no_lease(Duration::from_secs(90));
     };
     tokio::select! {

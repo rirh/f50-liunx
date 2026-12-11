@@ -186,7 +186,8 @@ function simpleCondition(type: string, value: string): Match {
       return { rule_set: [`geosite-${value.toLowerCase()}`] };
     case "GEOIP":
       return { rule_set: [`geoip-${value.toLowerCase()}`] };
-    case "DST-PORT": {
+    case "DST-PORT":
+    case "DEST-PORT": {
       const range = /^(\d+)-(\d+)$/.exec(value);
       if (range) {
         const [first, last] = [Number(range[1]), Number(range[2])];
@@ -201,7 +202,8 @@ function simpleCondition(type: string, value: string): Match {
       }
       return { port: [port] };
     }
-    case "NETWORK": {
+    case "NETWORK":
+    case "PROTOCOL": {
       const network = value.toLowerCase();
       if (network !== "tcp" && network !== "udp") {
         throw new LineError(t("proxy.rulesText.badNetwork", { value }));
@@ -224,7 +226,7 @@ function condition(parts: string[]): { match: Match; rest: string[] } {
     if (!body) throw new LineError(t("proxy.rulesText.noSubs", { type }));
     const subs = splitTop(unwrap(body)).map((item) => {
       const sub = condition(splitTop(unwrap(item)));
-      const extra = sub.rest.filter((part) => !isNoResolve(part));
+      const extra = sub.rest.filter((part) => !isModifier(part));
       if (extra.length) {
         throw new LineError(t("proxy.rulesText.subOutbound", { item }));
       }
@@ -244,15 +246,31 @@ function condition(parts: string[]): { match: Match; rest: string[] } {
   return { match: simpleCondition(type, parts[1] ?? ""), rest: parts.slice(2) };
 }
 
-function isNoResolve(part: string) {
-  return part.toLowerCase() === "no-resolve";
+const MODIFIERS = new Set([
+  "no-resolve",
+  "force-remote-dns",
+  "pre-matching",
+  "extended-matching",
+  "dns-failed",
+]);
+
+function isModifier(part: string) {
+  const lower = part.toLowerCase();
+  return MODIFIERS.has(lower) || /^update-interval=\d+$/.test(lower);
 }
 
 /** Outbound text → rule action fields. */
 function target(name: string): RuleJSON {
   const upper = name.toUpperCase();
   if (upper === "DIRECT") return { outbound: "direct" };
-  if (upper === "REJECT" || upper === "REJECT-DROP")
+  if (
+    upper === "REJECT" ||
+    upper === "REJECT-DROP" ||
+    upper === "REJECT-TINYGIF" ||
+    upper === "REJECT-NO-DROP" ||
+    upper === "REJECT-200" ||
+    upper === "REJECT-IMG"
+  )
     return { action: "reject" };
   if (upper === "PROXY" || name === "代理") return { outbound: "proxy" };
   return { outbound: name };
@@ -260,8 +278,7 @@ function target(name: string): RuleJSON {
 
 function finalOutbound(name: string): string {
   const fields = target(name);
-  if (fields.action === "reject")
-    throw new LineError(t("proxy.rulesText.matchReject"));
+  if (fields.action === "reject") return "block";
   return fields.outbound as string;
 }
 
@@ -294,7 +311,7 @@ function jsonLine(rest: string): RuleJSON {
 function parseLine(line: string): RuleJSON {
   if (/^json\s*,/i.test(line)) return jsonLine(line.replace(/^json\s*,/i, ""));
   const { match, rest } = condition(splitTop(line));
-  const names = rest.filter((part) => !isNoResolve(part));
+  const names = rest.filter((part) => !isModifier(part));
   if (names.length === 0 || !names[0])
     throw new LineError(t("proxy.rulesText.noOutbound"));
   if (names.length > 1)
@@ -343,6 +360,14 @@ export function parse(text: string, options: ParseOptions = {}): ParseResult {
       enabled = true;
       return;
     }
+    if (line.startsWith(";") || line.startsWith("//")) {
+      if (open) {
+        open = undefined;
+        remark = undefined;
+        enabled = true;
+      }
+      return;
+    }
     if (line.startsWith("#")) {
       let note = line.slice(1).trim();
       if (open) {
@@ -358,9 +383,11 @@ export function parse(text: string, options: ParseOptions = {}): ParseResult {
       return;
     }
     try {
-      if (/^match\s*,/i.test(line)) {
+      if (/^(?:match|final)\s*,/i.test(line)) {
         if (!allowFinal) throw new LineError(t("proxy.rulesText.noMatch"));
-        final = finalOutbound(line.replace(/^match\s*,/i, "").trim());
+        const parts = splitTop(line);
+        if (!parts[1]) throw new LineError(t("proxy.rulesText.noOutbound"));
+        final = finalOutbound(parts[1]);
         open = undefined;
         return;
       }
@@ -623,6 +650,8 @@ export function format(rules: TextRule[], final?: string): string {
   });
   const text = blocks.map((block) => block.join("\n")).join("\n\n");
   if (final === undefined) return text ? `${text}\n` : "";
-  const finalLine = `MATCH,${outboundText({ outbound: final }) ?? final}`;
+  const finalText =
+    final === "block" ? "REJECT" : (outboundText({ outbound: final }) ?? final);
+  const finalLine = `MATCH,${finalText}`;
   return text ? `${text}\n\n${finalLine}\n` : `${finalLine}\n`;
 }

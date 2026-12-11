@@ -1,7 +1,7 @@
 import { errorMessage } from "@/lib/format";
 import { ApiError } from "@/lib/ubus";
 import type { FieldValues, Path, UseFormSetError } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 /**
  * A refusal shown where it belongs: on the form field f50d names (`ApiError.field`), else as a toast.

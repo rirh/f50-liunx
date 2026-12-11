@@ -15,7 +15,8 @@ use crate::firewall::mac_ok;
 use crate::nodes;
 use crate::profile::{BUILTIN_ID, Config, Node, Routing, next_id};
 use crate::request;
-use crate::service::SHORT;
+use crate::service::{Phase, SHORT};
+use crate::supervisor::fail_closed_down;
 
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(15);
 const RULES_TIMEOUT: Duration = Duration::from_secs(20);
@@ -39,6 +40,7 @@ pub(crate) struct SettingsChange {
     pub subscription_refresh_hours: Option<u32>,
     pub rule_sets_url: Option<String>,
     pub auto_failover: Option<bool>,
+    pub fail_closed: Option<bool>,
     pub log_level: Option<String>,
 }
 
@@ -123,8 +125,14 @@ impl Proxy {
                 if let Some(v) = c.rule_sets_url {
                     s.rule_sets_url = v;
                 }
+                if let Some(v) = c.fail_closed {
+                    s.fail_closed = v;
+                    if v {
+                        s.auto_failover = false;
+                    }
+                }
                 if let Some(v) = c.auto_failover {
-                    s.auto_failover = v;
+                    s.auto_failover = if s.fail_closed { false } else { v };
                 }
                 if let Some(v) = c.log_level {
                     s.log_level = v;
@@ -140,6 +148,27 @@ impl Proxy {
             self.inner.lock().started = false;
         }
         self.inner.reapply(&ops, &before).await?;
+        let (p, phase, blocked) = {
+            let st = self.inner.lock();
+            (st.profile.clone(), st.phase, st.blocked)
+        };
+        if p.enabled {
+            if p.settings.fail_closed {
+                if phase != Phase::Running {
+                    self.inner.firewall_block(&p).await;
+                } else if let Ok(st) = self.inner.engine_status(SHORT).await
+                    && fail_closed_down(&p, &st)
+                {
+                    self.inner.firewall_block(&p).await;
+                }
+            } else if blocked {
+                if phase == Phase::Running {
+                    let _ = self.inner.restore_tproxy(&p).await;
+                } else {
+                    self.inner.firewall_down().await;
+                }
+            }
+        }
         drop(ops);
         Ok(json!(settings))
     }

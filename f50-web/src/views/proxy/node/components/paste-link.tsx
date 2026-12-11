@@ -8,9 +8,10 @@ import { inspectNodes } from "../../api";
 import type { InspectedNode } from "../../types";
 
 /**
- * Paste share links (OnLink, AnyTLS, Hysteria2): the
- * engine reads them (`node_inspect`) and hands them on. One good link is saved at once; one with a problem fills the
- * form to fix by hand; several are all added as local nodes.
+ * Paste share links (VLESS, VMess, Trojan, Shadowsocks, Hysteria/2, TUIC, OnLink, AnyTLS, NaiveProxy, ShadowTLS,
+ * WireGuard, SOCKS, HTTP/HTTPS, SSH, or base64-encoded lists): the engine reads them (`node_inspect`) and hands them
+ * on. One good link is saved at once; one with a problem fills the form to fix by hand; several are all added as local
+ * nodes.
  */
 export function PasteLink({
   onNodes,
@@ -22,14 +23,17 @@ export function PasteLink({
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
-  const count = text.split(/\s+/).filter((l) => l.includes("://")).length;
+  const trimmed = text.trim();
+  const count = trimmed.split(/\s+/).filter((l) => l.includes("://")).length;
+  const canRead = Boolean(trimmed);
 
   const read = async (value: string) => {
-    if (!value.includes("://") || reading) return;
+    const clean = value.trim();
+    if (!clean || reading) return;
     setReading(true);
     setError(null);
     try {
-      const { nodes } = await inspectNodes(value.trim());
+      const { nodes } = await inspectNodes(clean);
       if (!nodes.length) setError(t("proxy.paste.none"));
       else {
         onNodes(nodes);
@@ -80,7 +84,7 @@ export function PasteLink({
           size="sm"
           variant="outline"
           pending={reading || saving}
-          disabled={!count}
+          disabled={!canRead}
           onClick={() => void read(text)}
         >
           <ClipboardPasteIcon data-icon="inline-start" />

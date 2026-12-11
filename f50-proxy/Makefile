@@ -2,7 +2,7 @@
 # `make device` builds the router binary; nothing here is Go code of its own.
 .DEFAULT_GOAL := build
 
-VERSION  ?= 0.1.0
+VERSION  ?= $(shell test -f ../VERSION && cat ../VERSION || echo 0.1.0)
 GO       ?= go
 ONE_NODE ?= /Users/zh/Documents/workspaces/voh/one/one-node
 CLIENT   := $(ONE_NODE)/app/client

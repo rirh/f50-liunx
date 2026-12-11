@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ConfirmButton } from "@/components/f50/confirm-button";
+import { AnimatedCounter } from "@/components/ui/animated-counter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +14,7 @@ import { errorMessage, formatAgo, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { STATUS_KEY, queryBalance, setBalance } from "../api";
 import type { BalanceInfo } from "../types";
 
@@ -52,8 +53,6 @@ export function BalanceTile({ b }: { b: BalanceInfo }) {
 
   const low = b.amount != null && b.amount < 10;
   const busy = b.pending || ask.isPending;
-  const [yuan, cents] =
-    b.amount != null ? b.amount.toFixed(2).split(".") : ["—", ""];
 
   return (
     <Popover>
@@ -80,14 +79,14 @@ export function BalanceTile({ b }: { b: BalanceInfo }) {
               low && "text-[#C93400] dark:text-[#FF9F0A]",
             )}
           >
-            {b.amount != null && (
-              <span className="me-0.5 text-xs font-medium">¥</span>
-            )}
-            {yuan}
-            {cents && (
-              <span className="text-xs font-medium text-muted-foreground">
-                .{cents}
-              </span>
+            {b.amount != null ? (
+              <AnimatedCounter
+                value={b.amount}
+                decimals={2}
+                prefix={<span className="me-0.5 text-xs font-medium">¥</span>}
+              />
+            ) : (
+              "—"
             )}
           </span>
         </button>

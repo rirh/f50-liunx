@@ -132,6 +132,7 @@ impl Proxy {
                 uplink: None,
                 // a table an earlier f50d left (it was killed) is removed by the first stop or replaced by the start
                 firewall: true,
+                blocked: false,
                 delays: HashMap::new(),
                 retry_at: None,
             }),
@@ -178,6 +179,7 @@ impl Proxy {
             status::Snapshot {
                 profile: st.profile.clone(),
                 phase: st.phase,
+                blocked: st.blocked,
                 error: st.error.clone(),
                 delays: st.delays.clone(),
             }

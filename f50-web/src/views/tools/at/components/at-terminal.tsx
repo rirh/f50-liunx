@@ -4,7 +4,7 @@ import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
 import { useAtom } from "jotai";
 import { CopyIcon, EraserIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { ConfirmClassDialog } from "./confirm-class-dialog";
 import { PromptLine } from "./prompt-line";
 import { TimeoutSetting } from "./timeout-setting";

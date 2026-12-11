@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { Link } from "react-router-dom";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,8 +14,11 @@ import { t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ClientsCard } from "@/views/system/overview/components/clients-card";
+import { getCardSummary, simKeys } from "@/views/cellular/sim/api";
+import { daysUntil } from "@/views/cellular/sim/presets";
 import { useQuery } from "@tanstack/react-query";
 import {
+  CalendarClockIcon,
   CheckCircle2Icon,
   RefreshCwIcon,
   TriangleAlertIcon,
@@ -78,6 +82,18 @@ export default function DashboardPage() {
     queryFn: getStatus,
     refetchInterval: usePoll(POLL_MS, "status"),
   });
+  const cardSummary = useQuery({
+    queryKey: simKeys.cardSummary,
+    queryFn: getCardSummary,
+    staleTime: 60_000,
+  });
+  const cardExpDays = cardSummary.data?.expires_at
+    ? daysUntil(cardSummary.data.expires_at)
+    : null;
+  const showExpiryAlert =
+    cardSummary.data &&
+    cardExpDays != null &&
+    cardExpDays <= (cardSummary.data.remind_days || 15);
   const live = useLiveTopic("status");
   const s = query.data;
   const page = useRef<HTMLDivElement>(null);
@@ -110,6 +126,38 @@ export default function DashboardPage() {
             {s ? t("dashboard.staleTitle") : t("dashboard.failedTitle")}
           </AlertTitle>
           <AlertDescription>{errorMessage(query.error)}</AlertDescription>
+        </Alert>
+      )}
+
+      {showExpiryAlert && cardSummary.data && cardExpDays != null && (
+        <Alert variant={cardExpDays < 0 ? "destructive" : "default"}>
+          <CalendarClockIcon className="size-4" />
+          <AlertTitle>
+            {cardExpDays < 0
+              ? t("dashboard.cardExpiry.expired", {
+                  name:
+                    cardSummary.data.alias ||
+                    cardSummary.data.plan_name ||
+                    t("dashboard.cardExpiry.defaultName"),
+                  days: Math.abs(cardExpDays),
+                })
+              : t("dashboard.cardExpiry.expiring", {
+                  name:
+                    cardSummary.data.alias ||
+                    cardSummary.data.plan_name ||
+                    t("dashboard.cardExpiry.defaultName"),
+                  days: cardExpDays,
+                  date: cardSummary.data.expires_at,
+                })}
+          </AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t("dashboard.cardExpiry.hint")}</span>
+            <Button asChild size="xs" variant="outline">
+              <Link to="/cellular/sim">
+                {t("dashboard.cardExpiry.action")}
+              </Link>
+            </Button>
+          </AlertDescription>
         </Alert>
       )}
 

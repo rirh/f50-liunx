@@ -26,7 +26,11 @@ export default function Page() {
             <ProfileCard data={data} />
             <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
               <PoliciesCard policies={data.policies} />
-              <ThermalCard zones={data.thermal} throttling={data.throttling} />
+              <ThermalCard
+                zones={data.thermal}
+                heatAlarm={data.heat_alarm}
+                throttling={data.heat_alarm != null && data.throttling}
+              />
             </div>
           </div>
         )}

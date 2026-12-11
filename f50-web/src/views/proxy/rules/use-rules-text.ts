@@ -1,10 +1,14 @@
 /**
- * 自定义规则: the document's rules[] on their own, as Clash-style lines (`lib/rules-text`) or one sing-box rule per
- * line of JSON (one-node's `custom-rules.tsx` hook, unchanged in behaviour).
+ * 自定义规则: the document's rules[] (plus optional MATCH final) as Clash-style lines (`lib/rules-text`)
+ * or JSON array lines. Typing keeps the text as typed; external changes refresh it cleanly.
  */
 import { useState } from "react";
 import { t } from "@/i18n";
-import { format as formatText, parse as parseText } from "../lib/rules-text";
+import {
+  format as formatText,
+  parse as parseText,
+  type TextError,
+} from "../lib/rules-text";
 
 export type RulesMode = "text" | "json";
 
@@ -35,16 +39,19 @@ const asRule = (rule: unknown) => ({
   enabled: true,
 });
 
-export const FORMATS: Record<RulesMode, (rules: unknown[]) => string> = {
+export const FORMATS: Record<
+  RulesMode,
+  (rules: unknown[], final?: string) => string
+> = {
   json: formatRules,
-  text: (rules) => formatText(rules.map(asRule)),
+  text: (rules, final) => formatText(rules.map(asRule), final),
 };
 
 export const PARSERS: Record<RulesMode, (text: string) => unknown[] | string> =
   {
     json: parseRules,
     text: (text) => {
-      const { rules, errors } = parseText(text, { allowFinal: false });
+      const { rules, errors } = parseText(text, { allowFinal: true });
       if (errors.length)
         return errors
           .map((e) =>
@@ -58,6 +65,21 @@ export const PARSERS: Record<RulesMode, (text: string) => unknown[] | string> =
     },
   };
 
+function parseWithFinal(
+  mode: RulesMode,
+  text: string,
+): { rules: unknown[]; final?: string } | { errors: TextError[] } {
+  if (mode === "json") {
+    const parsed = parseRules(text);
+    return typeof parsed === "string"
+      ? { errors: [{ line: 1, message: parsed }] }
+      : { rules: parsed };
+  }
+  const { rules, final, errors } = parseText(text, { allowFinal: true });
+  if (errors.length) return { errors };
+  return { rules: rules.map((r) => r.rule), final };
+}
+
 function storedMode(): RulesMode {
   try {
     return localStorage.getItem(MODE_KEY) === "json" ? "json" : "text";
@@ -67,15 +89,15 @@ function storedMode(): RulesMode {
 }
 
 /**
- * The editor's text over the document's rules. Typing keeps the text as typed (valid edits go into the document at
- * once); a change from elsewhere (the JSON view, a renamed 策略组) starts it over.
+ * The editor's text over the document's rules and final outbound.
  */
 export function useRulesText(
   rules: unknown[],
-  onChange: (rules: unknown[]) => void,
+  final: string | undefined,
+  onChange: (rules: unknown[], final?: string) => void,
 ) {
   const [mode, setModeState] = useState<RulesMode>(storedMode);
-  const base = JSON.stringify(rules);
+  const base = JSON.stringify({ rules, final });
   const [draft, setDraft] = useState<{
     base: string;
     mode: RulesMode;
@@ -84,15 +106,29 @@ export function useRulesText(
   const text =
     draft?.base === base && draft.mode === mode
       ? draft.text
-      : FORMATS[mode](rules);
-  const parsed = PARSERS[mode](text);
+      : FORMATS[mode](rules, final);
+  const parsed = parseWithFinal(mode, text);
+  const errors = "errors" in parsed ? parsed.errors : [];
+  const error =
+    errors.length > 0
+      ? errors
+          .map((e) =>
+            t("proxy.rules.custom.lineError", {
+              line: e.line,
+              message: e.message,
+            }),
+          )
+          .join(t("proxy.listSep"))
+      : null;
+
   return {
     mode,
     text,
-    error: typeof parsed === "string" ? parsed : null,
+    error,
+    errors,
     /** Switching starts the text over from the document, so it needs no errors. */
     setMode: (next: RulesMode) => {
-      if (typeof parsed === "string") return false;
+      if (errors.length > 0) return false;
       try {
         localStorage.setItem(MODE_KEY, next);
       } catch {
@@ -102,11 +138,18 @@ export function useRulesText(
       return true;
     },
     setText: (next: string) => {
-      const value = PARSERS[mode](next);
-      if (typeof value === "string")
-        return setDraft({ base, mode, text: next });
-      setDraft({ base: JSON.stringify(value), mode, text: next });
-      onChange(value);
+      const value = parseWithFinal(mode, next);
+      if ("errors" in value) {
+        setDraft({ base, mode, text: next });
+        return;
+      }
+      const nextFinal = value.final ?? final;
+      setDraft({
+        base: JSON.stringify({ rules: value.rules, final: nextFinal }),
+        mode,
+        text: next,
+      });
+      onChange(value.rules, value.final);
     },
   };
 }

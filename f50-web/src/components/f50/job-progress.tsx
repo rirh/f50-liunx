@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { JOB_STATE_LABEL, type JobStatus, jobCancel } from "@/lib/jobs";
 import { useMutation } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 /** A job's live state: progress while it runs, the outcome and its log afterwards. */
 export function JobProgress({

@@ -32,5 +32,6 @@ export function issuesOf(s: DashboardStatus): Issue[] {
     const temp = system?.temperatures.hottest ?? system?.temperatures.cpu;
     if (temp != null && temp >= 70) add(t("dashboard.health.warm"));
   }
+  if (system?.cpu_throttling) add(t("dashboard.hero.cpuThrottling"));
   return out;
 }

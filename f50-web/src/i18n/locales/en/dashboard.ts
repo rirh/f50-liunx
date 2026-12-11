@@ -101,7 +101,8 @@ const m: Messages["dashboard"] = {
     system: "System",
     cpu: "CPU",
     memory: "Memory",
-    hot: "Throttled (hot)",
+    hot: "Heat alarm",
+    cpuThrottling: "CPU thermally throttled",
   },
   data: {
     title: "Data connection",
@@ -195,6 +196,13 @@ const m: Messages["dashboard"] = {
     androidDoneBody:
       "This console will stop answering. To return to Linux: in Android open Magisk → Modules → F50 Linux switch → Action.",
     toLogin: "Back to the login",
+  },
+  cardExpiry: {
+    defaultName: "SIM card plan",
+    expired: "{name} expired {days} days ago",
+    expiring: "{name} expires in {days} days ({date})",
+    hint: "Open the SIM card page to check renewal methods, send renewal SMS or log a top-up.",
+    action: "Manage renewal",
   },
 };
 export default m;

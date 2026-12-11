@@ -12,7 +12,7 @@ import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/format";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { SwitchField, TextField } from "./fields";
 import { useLocalSocks, useSetLocalSocks } from "../../queries";
 import type { ProxyNode } from "../../types";

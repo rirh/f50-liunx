@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { EditButton, FormDialog } from "@/components/f50/form-dialog";
+import { PasswordInput } from "@/components/f50/password-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Field,
@@ -7,13 +8,12 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import { reportFormError } from "@/lib/form-error";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { SettingRow } from "./setting-row";
 import { setPassword } from "../api";
 import { type PasswordValues, passwordSchema } from "../schemas";
@@ -83,12 +83,19 @@ export function PasswordSetting() {
                   <FieldLabel htmlFor="new-password">
                     {t("system.settings.password.label")}
                   </FieldLabel>
-                  <Input
-                    {...field}
+                  <PasswordInput
                     id="new-password"
-                    type="password"
+                    strength
                     autoComplete="new-password"
                     aria-invalid={fieldState.invalid}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    className={
+                      field.value
+                        ? "mb-11 transition-[margin] duration-200"
+                        : "transition-[margin] duration-200"
+                    }
                   />
                   {fieldState.invalid && (
                     <FieldError errors={[fieldState.error]} />
@@ -104,12 +111,13 @@ export function PasswordSetting() {
                   <FieldLabel htmlFor="confirm-password">
                     {t("system.settings.password.confirmLabel")}
                   </FieldLabel>
-                  <Input
-                    {...field}
+                  <PasswordInput
                     id="confirm-password"
-                    type="password"
                     autoComplete="new-password"
                     aria-invalid={fieldState.invalid}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
                   />
                   {fieldState.invalid && (
                     <FieldError errors={[fieldState.error]} />

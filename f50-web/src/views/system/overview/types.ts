@@ -83,6 +83,7 @@ export interface SystemStatus {
   memory: Memory;
   temperatures: Temps;
   heat_alarm: boolean;
+  cpu_throttling?: boolean;
   wifi_clients: number;
   lan_leases: number;
   conns: number | null;

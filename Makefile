@@ -2,6 +2,7 @@
 .DEFAULT_GOAL := help
 
 include make/config.mk
+include make/version.mk
 include make/build.mk
 include make/install.mk
 include make/test.mk

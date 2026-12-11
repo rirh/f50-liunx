@@ -1,6 +1,6 @@
 import { t } from "@/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { lockKeys, setLock } from "./api";
 import type { LockKind } from "./types";
 

@@ -117,6 +117,8 @@ impl Guard {
         }
         self.blind = t.is_none();
         let native = thermal::native_cpu_cooling(&self.platform, &zones, t.unwrap_or(0), self.cfg.hot);
+        let cpu = self.cpu.clone();
+        let policy_lock = cpu.lock_policies();
         self.handoff(native.as_deref());
         let marker = std::fs::read_to_string(&self.capped).ok();
         let step = decide(&self.cfg, t, native.is_some(), marker.is_some());
@@ -160,6 +162,7 @@ impl Guard {
             }
             Step::Nothing => {}
         }
+        drop(policy_lock);
         let was = *self.alarm.borrow();
         let now = alarm_next(&self.cfg, t, was);
         if now != was {

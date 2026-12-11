@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use f50_at::{At, AtSession, Final, Reply, SendOpts};
 use f50_core::time::unix_now;
-use f50_core::{Error, Result};
+use f50_core::{Code, Error, Result};
 use serde::Serialize;
 
 use crate::pdu::is_pdu_line;
@@ -87,10 +87,11 @@ async fn select_read_store(s: &mut AtSession, mem: &str) -> Result<Option<(u32, 
     if capacity == 0 {
         return Err(Error::failed("no usable receiving store to preserve while selecting the read store"));
     }
-    let r = need_ok(
-        s.send(&format!("AT+CPMS=\"{mem}\",\"{write}\",\"{receive}\""), T_STORE).await?,
-        "selecting the SMS read store",
-    )?;
+    let r = s.send(&format!("AT+CPMS=\"{mem}\",\"{write}\",\"{receive}\""), T_STORE).await?;
+    if matches!(r.status, Final::Error | Final::CmeError(3 | 4 | 50) | Final::CmsError(302 | 303)) {
+        return Err(Error::unsupported(format!("SMS read store {mem}")));
+    }
+    let r = need_ok(r, "selecting the SMS read store")?;
     Ok(r.value("+CPMS").and_then(|v| parse_cpms(v, 0)))
 }
 
@@ -138,47 +139,73 @@ pub(crate) async fn prepare_receiving_store(at: &At) -> Result<()> {
     Err(Error::failed("the modem has no confirmed SMS receiving store with capacity"))
 }
 
-/// The store to list, SIM (SM) first, then the modem's own (ME): one that holds anything, else one that can hold
-/// anything. Only the read store is selected.
-async fn pick_store(s: &mut AtSession) -> Result<Storage> {
-    let mut seen: Vec<Storage> = Vec::new();
-    for mem in STORES {
-        let Ok(cap) = select_read_store(s, mem).await else { continue };
-        let (used, total) = cap.unwrap_or((0, 0));
-        seen.push(Storage { store: mem.into(), used, total, at: unix_now() });
-        if used != 0 {
-            break;
+/// Visits each selectable store. The caller finishes parking/deleting its slots on the same session before
+/// asking for the next one. A failed listing is reported after the other store has had a chance to drain.
+#[derive(Debug)]
+pub(crate) struct StoreScan {
+    remaining: std::array::IntoIter<&'static str, 2>,
+    scanned: bool,
+    error: Option<Error>,
+}
+
+impl StoreScan {
+    pub(crate) fn new() -> Self {
+        Self { remaining: STORES.into_iter(), scanned: false, error: None }
+    }
+
+    pub(crate) async fn next(&mut self, s: &mut AtSession) -> Result<Option<(Storage, Vec<Slot>)>> {
+        for mem in self.remaining.by_ref() {
+            let capacity = match select_read_store(s, mem).await {
+                Ok(capacity) => capacity,
+                Err(e) if e.code() == Code::Unsupported => continue,
+                Err(e) => {
+                    self.error = Some(e.context(format!("selecting SMS storage {mem}")));
+                    continue;
+                }
+            };
+            let (used, total) = capacity.unwrap_or_default();
+            let storage = Storage { store: mem.into(), used, total, at: unix_now() };
+            let slots = if capacity == Some((0, 0)) {
+                Vec::new()
+            } else {
+                match list_selected(s).await {
+                    Ok(slots) => slots,
+                    Err(e) => {
+                        self.error = Some(e.context(format!("listing SMS storage {mem}")));
+                        continue;
+                    }
+                }
+            };
+            self.scanned = true;
+            return Ok(Some((storage, slots)));
         }
+        if let Some(error) = self.error.take() {
+            return Err(error);
+        }
+        if !self.scanned {
+            return Err(Error::failed("the modem accepted neither SM nor ME storage"));
+        }
+        Ok(None)
     }
-    let last = seen.last().map(|st| st.store.clone());
-    let chosen = choose_store(seen).ok_or_else(|| Error::failed("the modem accepted neither SM nor ME storage"))?;
-    if last.as_deref() != Some(chosen.store.as_str()) {
-        select_read_store(s, &chosen.store).await?;
-    }
-    Ok(chosen)
 }
 
-/// Of the stores the modem accepted (in the order tried): the first that holds anything, else the first with room,
-/// else the first.
-fn choose_store(seen: Vec<Storage>) -> Option<Storage> {
-    let pick =
-        seen.iter().position(|st| st.used != 0).or_else(|| seen.iter().position(|st| st.total != 0)).unwrap_or(0);
-    seen.into_iter().nth(pick)
-}
-
-/// Every stored message (`AT+CMGL=4`, "all" in PDU mode) of the store that holds any.
-pub(crate) async fn list(s: &mut AtSession) -> Result<(Storage, Vec<Slot>)> {
-    let storage = pick_store(s).await?;
+async fn list_selected(s: &mut AtSession) -> Result<Vec<Slot>> {
     pdu_mode(s).await?;
     let r = need_ok(s.send("AT+CMGL=4", T_LIST).await?, "listing the stored messages")?;
-    Ok((storage, parse_listing(&r.lines)))
+    Ok(parse_listing(&r.lines))
 }
 
-/// One slot (`AT+CMGR`), after selecting `mem` (the store a `+CMTI` named). `None` for an empty slot.
-pub(crate) async fn read_slot(s: &mut AtSession, mem: Option<&str>, index: u32) -> Result<Option<Slot>> {
-    if let Some(mem) = mem {
-        select_read_store(s, mem).await?;
-    }
+/// Preserve the single-store capacity field: prefer the first nonempty store before the sweep, then one with
+/// capacity, and report its occupancy after successful deletes.
+pub(crate) fn choose_store(seen: Vec<(Storage, u32)>) -> Option<Storage> {
+    let (mut storage, moved) = seen.into_iter().min_by_key(|(st, _)| (st.used == 0, st.total == 0))?;
+    storage.used = storage.used.saturating_sub(moved);
+    Some(storage)
+}
+
+/// One slot from the store named by `+CMTI`. An index belongs only to that store.
+pub(crate) async fn read_slot(s: &mut AtSession, mem: &str, index: u32) -> Result<Option<Slot>> {
+    select_read_store(s, mem).await?;
     pdu_mode(s).await?;
     let r = s.send(&format!("AT+CMGR={index}"), Duration::from_secs(10)).await?;
     Ok(if r.is_ok() { parse_cmgr(&r.lines, index) } else { None })
@@ -315,11 +342,13 @@ pub(crate) fn parse_csca(v: &str) -> Option<(String, u16)> {
 }
 
 /// The store and slot of a `+CMTI: "SM",3` line (the store only when it is two capital letters).
-pub(crate) fn parse_cmti(line: &str) -> Option<(Option<String>, u32)> {
+pub(crate) fn parse_cmti(line: &str) -> Option<(&str, u32)> {
     let rest = line.strip_prefix("+CMTI:")?.trim();
     let (mem, idx) = rest.rsplit_once(',')?;
     let mem = mem.trim().trim_matches('"');
-    let mem = (mem.len() == 2 && mem.bytes().all(|b| b.is_ascii_uppercase())).then(|| mem.to_owned());
+    if mem.len() != 2 || !mem.bytes().all(|b| b.is_ascii_uppercase()) {
+        return None;
+    }
     Some((mem, idx.trim().parse().ok()?))
 }
 
@@ -361,7 +390,7 @@ mod tests {
 
     #[test]
     fn store_choice() {
-        let st = |store: &str, used, total| Storage { store: store.into(), used, total, at: 0 };
+        let st = |store: &str, used, total| (Storage { store: store.into(), used, total, at: 0 }, 0);
         // the F50: an empty SIM and a modem store without room; the SIM stays the store
         assert_eq!(choose_store(vec![st("SM", 0, 50), st("ME", 0, 0)]).unwrap().store, "SM");
         assert_eq!(choose_store(vec![st("SM", 0, 50), st("ME", 3, 20)]).unwrap().store, "ME");
@@ -380,8 +409,8 @@ mod tests {
         for bad in ["\"\",145", "\"+86\"", "+86,145", "\"+86;AT\",145", "\"+86\",1450", "\"+86\",x"] {
             assert_eq!(parse_csca(bad), None, "{bad}");
         }
-        assert_eq!(parse_cmti("+CMTI: \"SM\",3"), Some((Some("SM".into()), 3)));
-        assert_eq!(parse_cmti("+CMTI: \"sm;\",3"), Some((None, 3)));
+        assert_eq!(parse_cmti("+CMTI: \"SM\",3"), Some(("SM", 3)));
+        assert_eq!(parse_cmti("+CMTI: \"sm;\",3"), None);
         assert_eq!(parse_cmti("+CMTI: \"SM\",x"), None);
         assert_eq!(cnmi_mt("3,2,1,0,1"), Some(2));
         assert_eq!(cnmi_mt("2,1,0,0,0"), Some(1));

@@ -5,6 +5,7 @@ export type ModeLabel = "auto" | "auto152" | "4g" | "sa" | "nsa";
 
 export interface ModeReading {
   label: ModeLabel;
+  confirmed_label?: ModeLabel | null;
   /** `+SPTESTMODE` work mode of slot 0, of slot 1, and the primary field. */
   work: number | null;
   gran: number | null;
@@ -22,8 +23,9 @@ export interface BandsReading {
 export interface LockReading {
   ts: number;
   mode: ModeReading;
-  /** EN-DC allowed; null when the read failed. */
+  /** EN-DC allowed (1), disabled (2), or unknown. */
   endc: boolean | null;
+  endc_raw?: string | null;
   lte: BandsReading;
   nr: BandsReading;
   /** Every locked cell, NR first: `nr:627264,393`, `lte:1650,211`. */
@@ -43,6 +45,7 @@ export interface ResetResult {
 
 /** `f50.lock get`. */
 export interface LockStatus {
+  requested_mode?: ModeLabel | null;
   /** The boot replay of saved locks. */
   auto_apply: boolean;
   reset: ResetResult | null;
@@ -64,5 +67,7 @@ export interface LockApplyResult {
   kind: Exclude<LockKind, "auto_apply">;
   value: string;
   restarted: boolean;
+  restart_status?: "skipped" | "unconfirmed" | "confirmed";
+  mode_readback?: "matched" | "mismatch" | "unconfirmed";
   lock: LockReading | null;
 }

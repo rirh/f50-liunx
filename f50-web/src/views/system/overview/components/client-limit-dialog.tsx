@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import { errorMessage, formatBytes } from "@/lib/format";
 import { useMutation } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { setClientLimit } from "../api";
 import type { ClientLimit, ConnectedClient } from "../types";
 

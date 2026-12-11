@@ -52,6 +52,7 @@ impl System {
             "memory": facts::memory(p),
             "temperatures": thermal::temps(&zones),
             "heat_alarm": *self.inner.alarm.borrow(),
+            "cpu_throttling": self.inner.cpu.throttling(),
             "wifi_clients": stations.len(),
             "lan_leases": leases.len(),
             "conns": dash::conntrack(p).await,

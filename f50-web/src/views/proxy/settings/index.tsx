@@ -116,11 +116,20 @@ function General({ settings: s }: { settings: ProxySettings }) {
           />
           <FieldSeparator />
           <SwitchRow
+            id="ps-fail-closed"
+            label={t("proxy.settings.failClosed.label")}
+            hint={t("proxy.settings.failClosed.hint")}
+            checked={Boolean(s.fail_closed)}
+            disabled={set.isPending}
+            onChange={(v) => apply({ fail_closed: v })}
+          />
+          <FieldSeparator />
+          <SwitchRow
             id="ps-failover"
             label={t("proxy.settings.failover.label")}
             hint={t("proxy.settings.failover.hint")}
-            checked={s.auto_failover}
-            disabled={set.isPending}
+            checked={!s.fail_closed && s.auto_failover}
+            disabled={set.isPending || Boolean(s.fail_closed)}
             onChange={(v) => apply({ auto_failover: v })}
           />
           <FieldSeparator />

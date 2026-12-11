@@ -72,7 +72,7 @@ export const TONE = {
 
 const query = (n: Pick<ProxyNode, "link">) => {
   try {
-    return new URL(n.link.replace(/^(\w+):\/\//, "onenode://"));
+    return new URL(n.link.replace(/^([\w+-]+):\/\//, "onenode://"));
   } catch {
     return null;
   }
@@ -83,11 +83,40 @@ type NodeLike = Pick<ProxyNode, "protocol" | "link">;
 export function nodeTags(n: NodeLike): string[] {
   const q = query(n)?.searchParams;
   switch (n.protocol) {
-    case "naive": return ["NaiveProxy", "HTTP/2"];
-    case "anytls": return ["AnyTLS", "TLS"];
-    case "hysteria2": return q?.get("mport") ? ["Hysteria2", "Port Hop"] : ["Hysteria2"];
-    case "onlink": return ["OnLink", q?.get("security") === "tls" ? "TLS" : "REALITY"];
-    default: return [n.protocol.toUpperCase()];
+    case "naive":
+      return ["NaiveProxy", "HTTP/2"];
+    case "anytls":
+      return ["AnyTLS", "TLS"];
+    case "hysteria":
+      return ["Hysteria", "UDP"];
+    case "hysteria2":
+      return q?.get("mport") ? ["Hysteria2", "Port Hop"] : ["Hysteria2"];
+    case "tuic":
+      return ["TUIC", "UDP"];
+    case "onlink":
+      return ["OnLink", q?.get("security") === "tls" ? "TLS" : "REALITY"];
+    case "shadowsocks":
+      return ["Shadowsocks"];
+    case "vmess":
+      return ["VMess"];
+    case "vless":
+      return ["VLESS", (q?.get("security") || "none").toUpperCase()];
+    case "trojan":
+      return ["Trojan", (q?.get("security") || "tls").toUpperCase()];
+    case "shadowtls":
+      return ["ShadowTLS", `V${q?.get("version") || q?.get("v") || "3"}`];
+    case "wireguard":
+      return ["WireGuard", "UDP"];
+    case "socks5":
+    case "socks4":
+    case "socks4a":
+      return [n.protocol.toUpperCase(), "TCP"];
+    case "ssh":
+      return ["SSH", "TCP"];
+    case "http":
+      return [n.link.startsWith("https://") ? "HTTPS" : "HTTP", "TCP"];
+    default:
+      return [n.protocol.toUpperCase()];
   }
 }
 

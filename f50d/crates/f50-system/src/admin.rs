@@ -72,6 +72,53 @@ pub(crate) fn tz_of(zone: &str, zonefile: Option<&str>) -> Result<String> {
     if matches(TZ_RE, tz) { Ok(tz.to_owned()) } else { Err(Error::unsupported(format!("zoneinfo for {zone}"))) }
 }
 
+fn tail_lines(text: &str, lines: usize, trimmed_head: bool) -> String {
+    if lines == 0 {
+        return String::new();
+    }
+    let s = if trimmed_head { text.split_once('\n').map_or("", |(_, rest)| rest) } else { text };
+    let v: Vec<&str> = s.lines().collect();
+    v[v.len().saturating_sub(lines)..].join("\n")
+}
+
+fn fit_tail_lines(section: &str, max_bytes: usize) -> &str {
+    if section.len() <= max_bytes {
+        return section;
+    }
+    let tail = tail_bytes(section, max_bytes);
+    let prefix_len = section.len() - tail.len();
+    if prefix_len > 0 && section.as_bytes()[prefix_len - 1] != b'\n' {
+        return tail.split_once('\n').map_or(tail, |(_, rest)| rest);
+    }
+    tail
+}
+
+fn format_logs(
+    lines: usize,
+    dmesg: &str,
+    dmesg_trimmed: bool,
+    logread: &str,
+    logread_trimmed: bool,
+    max_bytes: usize,
+) -> String {
+    let h1 = format!("--- dmesg (last {lines} lines)\n");
+    let h2 = format!("\n--- system log (last {lines} lines)\n");
+    let d = tail_lines(dmesg, lines, dmesg_trimmed);
+    let l = tail_lines(logread, lines, logread_trimmed);
+    let budget = max_bytes.saturating_sub(h1.len() + h2.len() + 1);
+    let (d, l) = if d.len() + l.len() <= budget {
+        (d.as_str(), l.as_str())
+    } else {
+        let half = budget / 2;
+        let d_cap = half + (budget - half).saturating_sub(l.len());
+        let d_fit = fit_tail_lines(&d, d_cap);
+        let l_cap = budget.saturating_sub(d_fit.len());
+        let l_fit = fit_tail_lines(&l, l_cap);
+        (d_fit, l_fit)
+    };
+    format!("{h1}{d}{h2}{l}\n")
+}
+
 impl System {
     pub(crate) async fn set_hostname(&self, name: &str) -> Result<Value> {
         if !matches(HOSTNAME_RE, name) {
@@ -118,27 +165,32 @@ impl System {
 
     /// The kernel's and the system log's last `lines` lines (`dmesg`, `logread`), sanitised, the newest 256 KiB.
     pub(crate) async fn logs(&self, lines: usize) -> Result<Value> {
-        let tail = |s: String| {
-            let v: Vec<&str> = s.lines().collect();
-            v[v.len().saturating_sub(lines)..].join("\n")
-        };
-        let run = |p: &'static str| Cmd::new(p).timeout(Duration::from_secs(20)).max_output(2 * 1024 * 1024).output();
-        let dmesg = run("dmesg").await.map(|o| tail(o.stdout)).unwrap_or_default();
-        let logread = run("logread").await.map(|o| tail(o.stdout)).unwrap_or_default();
-        let text = format!("--- dmesg (last {lines} lines)\n{dmesg}\n--- system log (last {lines} lines)\n{logread}\n");
+        let lines_arg = lines.to_string();
+        let (dmesg_res, logread_res) = tokio::join!(
+            Cmd::new("dmesg").timeout(Duration::from_secs(20)).tail_output(LOGS_MAX).output(),
+            Cmd::new("logread")
+                .args(["-l", &lines_arg])
+                .timeout(Duration::from_secs(20))
+                .tail_output(LOGS_MAX)
+                .output(),
+        );
+        let dmesg = dmesg_res.map(|o| o.stdout).unwrap_or_default();
+        let logread = logread_res.map(|o| o.stdout).unwrap_or_default();
+        let text = format_logs(lines, &dmesg, dmesg.len() >= LOGS_MAX, &logread, logread.len() >= LOGS_MAX, LOGS_MAX);
         Ok(json!({ "text": sanitize_text(tail_bytes(&text, LOGS_MAX)) }))
     }
 
     /// A fingerprint of the newest kernel and system log line: it changes when either log gains a line, and says
     /// nothing of what the lines are (the logs are private; this is a read, pushed on `f50.live` to every login), so
-    /// the log page knows when to read `logs` again. Two short reads: `dmesg`'s last line and `logread -l 1`.
+    /// the log page knows when to read `logs` again. Two short reads: `dmesg`'s tail and `logread -l 1`.
     pub(crate) async fn logs_mark(&self) -> Result<Value> {
         use std::hash::{Hash, Hasher};
-        let run = |p: &'static str, args: &'static [&'static str]| {
-            Cmd::new(p).args(args).timeout(Duration::from_secs(5)).max_output(512 * 1024).output()
-        };
-        let dmesg = run("dmesg", &[]).await.map(|o| o.stdout).unwrap_or_default();
-        let logread = run("logread", &["-l", "1"]).await.map(|o| o.stdout).unwrap_or_default();
+        let (dmesg_res, logread_res) = tokio::join!(
+            Cmd::new("dmesg").timeout(Duration::from_secs(5)).tail_output(8 * 1024).output(),
+            Cmd::new("logread").args(["-l", "1"]).timeout(Duration::from_secs(5)).tail_output(4 * 1024).output(),
+        );
+        let dmesg = dmesg_res.map(|o| o.stdout).unwrap_or_default();
+        let logread = logread_res.map(|o| o.stdout).unwrap_or_default();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         dmesg.lines().last().unwrap_or_default().hash(&mut h);
         logread.lines().last().unwrap_or_default().hash(&mut h);
@@ -165,5 +217,22 @@ mod tests {
         assert_eq!(tz_of("Europe/../etc", None).map_err(|e| e.code()), Err(f50_core::Code::BadValue));
         assert_eq!(tz_of("europe/x", None).map_err(|e| e.code()), Err(f50_core::Code::BadValue));
         assert!(matches(HOSTNAME_RE, "F50-home") && !matches(HOSTNAME_RE, "-x") && !matches(HOSTNAME_RE, "a.b"));
+    }
+
+    #[test]
+    fn logs_formatting_keeps_headers_and_clean_line_boundaries() {
+        let dmesg = (1..=30).map(|i| format!("dmesg line {i:02}")).collect::<Vec<_>>().join("\n");
+        let logread = (1..=30).map(|i| format!("syslog line {i:02}")).collect::<Vec<_>>().join("\n");
+        let out = format_logs(20, &format!("cut_half\n{dmesg}"), true, &format!("cut_sys\n{logread}"), true, 240);
+        assert!(out.len() <= 240, "len={} > 240", out.len());
+        assert!(out.starts_with("--- dmesg (last 20 lines)\n"));
+        assert!(out.contains("\n--- system log (last 20 lines)\n"));
+        assert!(!out.contains("cut_half"));
+        assert!(!out.contains("cut_sys"));
+        assert!(out.contains("dmesg line 30"));
+        assert!(out.contains("syslog line 30"));
+
+        let small = format_logs(2, "a\nb\nc\n", false, "x\ny\nz\n", false, 1024);
+        assert_eq!(small, "--- dmesg (last 2 lines)\nb\nc\n--- system log (last 2 lines)\ny\nz\n");
     }
 }

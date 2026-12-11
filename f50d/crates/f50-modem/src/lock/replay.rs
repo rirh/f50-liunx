@@ -56,15 +56,21 @@ async fn boot_field(inner: &Inner, cmd: &str, prefix: &str) -> Option<String> {
 }
 
 /// One saved setting written, without its own stack restart.
-async fn write_quiet(inner: &Inner, kind: Kind, val: &str) {
+async fn write_quiet(inner: &Inner, kind: Kind, val: &str) -> bool {
     match kind {
         Kind::Mode => {
             let (m0, gran) = mode_pair(val);
             let tm = boot_field(inner, "AT+SPTESTMODE?", "+SPTESTMODE").await.unwrap_or_default();
             let f: Vec<&str> = tm.split(',').collect();
-            let pick = |i: usize, d: &str| f.get(i).filter(|v| !v.is_empty()).map_or(d.to_owned(), |v| (*v).to_owned());
+            let digits = |i: usize| {
+                f.get(i).copied().filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+            };
+            let Some(m1) = digits(1) else {
+                tracing::warn!("lock replay: the other SIM's mode could not be read; skipping the mode write");
+                return false;
+            };
             boot_write(inner, &format!("AT+SP5GRAN={gran}")).await;
-            super::apply::write_mode(inner, m0, &pick(1, "134"), &pick(2, "0"), 2, &|l: &str| {
+            return super::apply::write_mode(inner, m0, m1, digits(2), 2, &|l: &str| {
                 tracing::warn!("lock replay: {l}");
             })
             .await;
@@ -77,6 +83,7 @@ async fn write_quiet(inner: &Inner, kind: Kind, val: &str) {
         }
         Kind::Cell | Kind::AutoApply => {}
     }
+    true
 }
 
 /// The saved settings read back as written (early phase).
@@ -161,11 +168,13 @@ pub(crate) async fn run(inner: &Arc<Inner>, phase: Phase) -> Result<()> {
         return Ok(());
     }
     let mut need_restart = false;
+    let mut mode_written = true;
     for kind in [Kind::Endc, Kind::Mode, Kind::Lte, Kind::Nr] {
         if let Some(val) = state::load(p, kind) {
             tracing::info!(kind = kind.key(), value = %val, "replay");
-            write_quiet(inner, kind, &val).await;
-            need_restart |= kind != Kind::Endc;
+            let written = write_quiet(inner, kind, &val).await;
+            mode_written &= written;
+            need_restart |= written && kind != Kind::Endc;
         }
     }
     if let Some(cells) = state::cells(p) {
@@ -183,6 +192,9 @@ pub(crate) async fn run(inner: &Arc<Inner>, phase: Phase) -> Result<()> {
     if phase == Phase::Late && need_restart {
         let log = |l: &str| tracing::info!("{l}");
         radio::sfun_restart(inner, phase, &log).await;
+    }
+    if !mode_written {
+        return Err(Error::failed("Could not restore the saved network mode"));
     }
     mark_done(inner);
     tracing::info!(?phase, "lock replay done");

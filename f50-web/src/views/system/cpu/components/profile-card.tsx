@@ -13,7 +13,7 @@ import { errorMessage } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FlameIcon, GaugeIcon, LeafIcon, type LucideIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { cpuKey, setProfile } from "../api";
 import type { CpuProfile, CpuStatus } from "../types";
 
@@ -74,17 +74,17 @@ export function ProfileCard({ data }: { data: CpuStatus }) {
                 profile: t(PROFILE_TEXT[data.profile].label),
               })}
         </CardDescription>
-        <CardAction>
-          {data.throttling ? (
-            <Badge variant="destructive">
-              {t("system.cpu.profile.throttling")}
+        {data.heat_alarm != null && (
+          <CardAction>
+            <Badge variant={data.throttling ? "destructive" : "outline"}>
+              {t(
+                data.throttling
+                  ? "system.cpu.profile.throttling"
+                  : "system.cpu.profile.notThrottling",
+              )}
             </Badge>
-          ) : (
-            <Badge variant="outline">
-              {t("system.cpu.profile.notThrottling")}
-            </Badge>
-          )}
-        </CardAction>
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent>
         <div

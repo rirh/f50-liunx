@@ -10,3 +10,7 @@ export interface LogsReply {
 /** The line counts offered (f50d accepts 10..2000). */
 export const LINE_OPTIONS = [100, 300, 500, 1000, 2000] as const;
 export type LineCount = (typeof LINE_OPTIONS)[number];
+
+/** Log view scopes: all output, daemon/service logs only, errors & warnings, or kernel dmesg only. */
+export const LOG_SCOPES = ["all", "services", "errors", "kernel"] as const;
+export type LogScope = (typeof LOG_SCOPES)[number];

@@ -152,7 +152,7 @@ fn check_one(f: &Field, v: &Value) -> Option<Param> {
         Rule::Body { max_chars } => {
             let s = v.as_str()?;
             let chars_ok = s.chars().all(|c| c == '\n' || c == '\t' || !c.is_control());
-            (!s.is_empty() && s.chars().count() <= max_chars && chars_ok && lead_ok(s))
+            ((!f.required || !s.is_empty()) && s.chars().count() <= max_chars && chars_ok && lead_ok(s))
                 .then(|| Param::Str(s.to_owned()))
         }
         Rule::Int { min, max } => {

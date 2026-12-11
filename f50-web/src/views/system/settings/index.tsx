@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { PageHeader } from "@/components/f50/page-header";
 import { QueryState } from "@/components/f50/query-state";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { ThemeSelector } from "@/components/ui/theme-selector";
+import { useTheme } from "@/hooks/use-theme";
 import { t } from "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { getSettingsInfo, infoKey } from "./api";
@@ -14,6 +23,7 @@ import { PowerWait } from "./components/power-wait";
  */
 export default function Page() {
   const info = useQuery({ queryKey: infoKey, queryFn: getSettingsInfo });
+  const { resolvedTheme, setTheme } = useTheme();
   const [power, setPower] = useState<{
     action: PowerAction;
     since: number;
@@ -47,6 +57,21 @@ export default function Page() {
             <PowerCard
               onStarted={(action) => setPower({ action, since: Date.now() })}
             />
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>{t("system.settings.theme.title")}</CardTitle>
+                <CardDescription>
+                  {t("system.settings.theme.description")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ThemeSelector
+                  value={resolvedTheme}
+                  onChange={(v) => setTheme(v === "dark" ? "dark" : "light")}
+                  aria-label={t("system.settings.theme.title")}
+                />
+              </CardContent>
+            </Card>
           </div>
         )}
       </QueryState>

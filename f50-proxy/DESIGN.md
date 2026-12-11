@@ -27,10 +27,9 @@ design system.
 - Runs always (procd service `/etc/init.d/f50-proxy`, respawn):
   `f50-proxy serve --listen 127.0.0.1:17891 --token-file /etc/f50d/proxy/token --log /var/log/f50-proxy/core.log
   --loglevel warning --info-stdout --cache-dir /etc/f50d/proxy/rulesets --probe-limit 3
-  --link-key /etc/f50d/proxy/link.key --local-socks-listen 0.0.0.0 --local-socks-mark 255` (the OnLink
-  device key; the gateway serves `onlink://` lines to a device that sent its key, and binds the key to the
-  device for good. The 本地 SOCKS5 ports listen on every address, which fw4 keeps to the LAN and USB zones, and
-  their node connections carry the gateway mark).
+  --local-socks-listen 0.0.0.0 --local-socks-mark 255`. The gateway supplies the router's device password in
+  its OnLink subscription links. The 本地 SOCKS5 ports listen on every address, which fw4 keeps to the LAN and USB zones, and
+  their node connections carry the gateway mark.
   The token file is written by f50d (0600, 32 hex chars) before the service starts. It is idle until `/v1/start`.
 - The loopback API is the client's (`/v1/status`, `/v1/start`, `/v1/stop`, `/v1/connections`,
   `/v1/connections/close`, `/v1/logs`, `/v1/probe`, `/v1/subscription`, `/v1/rules/check`, `/v1/rules/fetch`,
@@ -137,6 +136,7 @@ Owns:
     "subscription_refresh_hours": 12,   // 0 = never
     "rule_sets_url": "https://marseo.eu.org/api/v1/one/rules/",
     "auto_failover": true,
+    "fail_closed": false,               // kill-switch: drop WAN traffic instead of direct fallback while enabled
     "log_level": "warning"              // error | warning | info | debug
   }
 }
@@ -161,7 +161,7 @@ Access: `R` = `f50-read`, `W` = admin. Everything that shows links, hosts or cli
 | `status` | R | – | `Status` (below); also a live topic `proxy` every 2000 ms |
 | `profile` | W | – | `Profile` |
 | `set` | W | `enabled?` bool, `routing?` enum, `selected?` id, `active_config?` id | `Status` (applies at once: restarts the engine with the new start request when enabled) |
-| `settings_set` | W | `intercept_router?` bool, `bypass_macs?` (comma list, may be empty), `probe_url?`, `subscription_refresh_hours?` 0-168, `rule_sets_url?`, `auto_failover?` bool, `log_level?` enum | `Profile.settings` (re-applies firewall/engine when running) |
+| `settings_set` | W | `intercept_router?` bool, `bypass_macs?` (comma list, may be empty), `probe_url?`, `subscription_refresh_hours?` 0-168, `rule_sets_url?`, `auto_failover?` bool, `fail_closed?` bool, `log_level?` enum | `Profile.settings` (re-applies firewall/engine when running) |
 | `subscription_add` | W | `url`, `name?` | job; result `{"id","nodes":n}` |
 | `subscription_update` | W | `id` (or `"all"`) | job; result `{"updated":n,"failed":n}` |
 | `subscription_set` | W | `id`, `name?`, `url?` | `Profile` |
@@ -193,6 +193,8 @@ Access: `R` = `f50-read`, `W` = admin. Everything that shows links, hosts or cli
   "up": 0, "down": 0,                     // bytes since start (engine counters)
   "mem": 0, "engine": "0.1.0",
   "intercept_router": true,
+  "fail_closed": false,
+  "blocked": false,
   "groups": [GroupStatus],
   "health": null                          // the engine's Health passthrough or null
 }
@@ -210,7 +212,7 @@ en), API in `src/views/proxy/api.ts` + `queries.ts` over `f50()` (`f50.proxy`), 
   (智能分流 / 全局代理 / 全部直连 segmented control), current config, 连通性测试 (probe the selected node); then
   策略组 (each group: picker, delays, 测速) and 节点 (subscriptions as groups with update/edit/delete, usage and expiry;
   本地节点; per-node latency; select by click; 添加 opens the node editor).
-- `/proxy/node?id=` 节点 — add/edit: 类型 (订阅 · OnLink · AnyTLS · Hysteria2),
+- `/proxy/node?id=` 节点 — add/edit: 类型 (订阅 · OnLink · VLESS · VMess · Trojan · Shadowsocks · Hysteria2 · Hysteria · TUIC · AnyTLS · NaiveProxy · ShadowTLS · WireGuard · SOCKS · HTTP/HTTPS · SSH),
   paste links, the form fields of one-node's `node/form.ts` (build/parse share links), 前置代理 picker.
 - `/proxy/rules` 分流 — configs list (默认 read-only, user configs, 使用中, add from URL), and the editor:
   策略组 (手动选择 / 自动选择 / 故障转移, nodes, regex filter, interval), 应用分流 packs (one-node's `app-packs.ts`),
@@ -228,6 +230,8 @@ en), API in `src/views/proxy/api.ts` + `queries.ts` over `f50()` (`f50.proxy`), 
 - `log_level`: the engine takes `--loglevel` on its command line, so f50d writes `/etc/f50d/proxy/log_level` and the
   init script passes it (default `warning`); a change restarts the service and the supervisor starts it again.
 - The init script skips the start while `/etc/f50d/proxy/token` is missing; f50d's supervisor runs
-  `/etc/init.d/f50-proxy start` after 3 ticks without an answer (at most every 5 min). While the engine does not answer,
-  f50d removes the nft table and the policy routing at once (nothing may be sent to a tproxy port nobody listens on).
+  `/etc/init.d/f50-proxy start` after 3 ticks without an answer (at most every 5 min). While the engine does not answer
+  or the node is down, f50d removes the nft table and policy routing unless `fail_closed` is enabled — in which case
+  it atomically installs `block_ruleset` (`chain forward` / `chain output` drop for non-local, non-bypass, unmarked
+  traffic) so no direct-IP traffic can leak until the node recovers or the user turns off the proxy.
 - `install.sh` installs the engine from `F50_PROXY_BIN` (env), the service always; `S20f50-proxy`/`K11f50-proxy`.

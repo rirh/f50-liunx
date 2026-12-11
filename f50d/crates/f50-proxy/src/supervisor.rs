@@ -28,7 +28,7 @@ use crate::Proxy;
 use crate::client::is_unreachable;
 use crate::nodes::{self, Candidate};
 use crate::probes::PROBE_CONCURRENCY;
-use crate::profile::Profile;
+use crate::profile::{Profile, Routing};
 use crate::request;
 use crate::service::{Phase, SHORT};
 
@@ -92,9 +92,9 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
     // a change under way holds ops: this tick leaves it alone
     let Ok(ops) = inner.ops.try_lock() else { return };
     let status = inner.engine_status(SHORT).await;
-    let (enabled, phase, started, firewall, retry_at) = {
+    let (enabled, phase, started, firewall, blocked, retry_at, profile) = {
         let st = inner.lock();
-        (st.profile.enabled, st.phase, st.started, st.firewall, st.retry_at)
+        (st.profile.enabled, st.phase, st.started, st.firewall, st.blocked, st.retry_at, st.profile.clone())
     };
     let status = match status {
         Ok(s) => {
@@ -105,7 +105,12 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
         Err(e) => {
             w.unreachable = w.unreachable.saturating_add(1);
             w.timeouts = if e.code() == Code::Timeout { w.timeouts.saturating_add(1) } else { 0 };
-            if firewall {
+            if enabled && profile.settings.fail_closed {
+                if !blocked {
+                    tracing::warn!(error = %e, "the proxy engine stopped answering: kill-switch blocking WAN traffic");
+                    inner.firewall_block(&profile).await;
+                }
+            } else if firewall {
                 if started {
                     tracing::warn!(error = %e, "the proxy engine stopped answering: interception removed");
                 }
@@ -132,6 +137,23 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
             match inner.refresh_uplink().await {
                 Ok(true) => {
                     drop(ops);
+                    if profile.settings.fail_closed {
+                        if fail_closed_down(&profile, &status) {
+                            if !blocked {
+                                tracing::warn!("selected node unavailable: kill-switch blocking WAN traffic");
+                                inner.firewall_block(&profile).await;
+                            }
+                        } else if blocked {
+                            tracing::info!("selected node recovered: restoring proxy interception");
+                            if let Err(e) = inner.restore_tproxy(&profile).await {
+                                tracing::warn!(error = %e, "could not restore tproxy after kill-switch");
+                            }
+                        }
+                        return;
+                    }
+                    if blocked && let Err(e) = inner.restore_tproxy(&profile).await {
+                        tracing::warn!(error = %e, "could not restore tproxy interception");
+                    }
                     if w.failover.is_empty() && Instant::now() >= w.failover_after && node_down(&status) {
                         let proxy = proxy.clone();
                         w.failover.spawn(async move { failover(&proxy, &status).await });
@@ -231,6 +253,16 @@ async fn fastest(proxy: &Proxy, url: &str, candidates: Vec<Candidate>) -> Option
     best
 }
 
+pub(crate) fn fail_closed_down(p: &Profile, status: &Value) -> bool {
+    if p.routing == Routing::Direct {
+        return false;
+    }
+    let health = &status["health"];
+    status["running"] == Value::Bool(true)
+        && health.is_object()
+        && (health["online"] == Value::Bool(false) || health["node_ok"] == Value::Bool(false))
+}
+
 fn node_down(status: &Value) -> bool {
     let health = &status["health"];
     status["running"] == Value::Bool(true)
@@ -246,7 +278,7 @@ async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
     let (current, others, url) = {
         let mut st = proxy.inner.lock();
         let p = &st.profile;
-        if !p.enabled || !p.settings.auto_failover || st.phase != Phase::Running {
+        if !p.enabled || !p.settings.auto_failover || p.settings.fail_closed || st.phase != Phase::Running {
             return None;
         }
         let current = nodes::candidate(p, request::selected(p).ok()?)?;
@@ -273,6 +305,7 @@ async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
         let p = &st.profile;
         if !p.enabled
             || !p.settings.auto_failover
+            || p.settings.fail_closed
             || st.phase != Phase::Running
             || p.settings.probe_url != url
             || p.selected.as_deref() != Some(current.id.as_str())

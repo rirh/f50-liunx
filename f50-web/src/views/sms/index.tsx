@@ -39,7 +39,7 @@ export default function SmsPage() {
       <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[19rem_1fr] xl:grid-cols-[21rem_1fr]">
         <div
           className={cn(
-            "min-h-0 flex-col bg-muted/40",
+            "min-h-0 flex-col bg-muted/40 md:border-r md:border-border/60",
             peer ? "hidden md:flex" : "flex",
           )}
         >

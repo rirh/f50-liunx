@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { FormDialog, ResponsiveDialog } from "@/components/f50/form-dialog";
+import { PasswordInput } from "@/components/f50/password-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Field,
@@ -16,7 +17,7 @@ import { errorMessage, formatAgo, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlertIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { getRemote, setRemote } from "../api";
 import type { RemoteSettings } from "../types";
 
@@ -156,18 +157,16 @@ function RemotePanel({
             <FieldLabel htmlFor="remote-secret">
               {t("sms.remote.secret")}
             </FieldLabel>
-            <Input
+            <PasswordInput
               id="remote-secret"
-              type="password"
               value={secret}
-              onChange={(e) => setSecret(e.target.value)}
+              onChange={setSecret}
               placeholder={
                 s.secret_set
                   ? t("sms.remote.secretKeep")
                   : t("sms.remote.secretNone")
               }
               autoComplete="off"
-              className="text-base sm:text-sm"
               disabled={save.isPending}
             />
             <FieldDescription>{t("sms.remote.secretHint")}</FieldDescription>

@@ -1,7 +1,5 @@
 import { cn } from "@/lib/utils";
-
-/** "Fri Nov 13 18:48:16 2026 kern.warn kernel: …": the time, the facility.level, then the message. */
-const SYSLOG = /^(\w{3} \w{3} +\d+ [\d:]{8} \d{4}) (\S+)\.(\w+) (.*)$/;
+import { SYSLOG_LINE } from "../filter";
 
 const LEVEL_TONE: Record<string, string> = {
   emerg: "text-[#ff7b72]",
@@ -19,7 +17,7 @@ function Line({ text }: { text: string }) {
         {text}
       </span>
     );
-  const m = SYSLOG.exec(text);
+  const m = SYSLOG_LINE.exec(text);
   if (!m) return <span className="block">{text || " "}</span>;
   const [, time, facility, level, message] = m;
   const tone = LEVEL_TONE[level];

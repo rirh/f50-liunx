@@ -14,6 +14,7 @@
 
 mod api;
 mod balance;
+mod card;
 mod carrier_traffic;
 mod curl;
 mod ddns;
@@ -38,8 +39,10 @@ pub type Table = Arc<OnceLock<Arc<Vec<Object>>>>;
 #[derive(Debug)]
 pub(crate) struct Inner {
     pub dir: PathBuf,
+    pub tz_path: PathBuf,
     pub table: Table,
     pub balance: Mutex<balance::State>,
+    pub card: tokio::sync::Mutex<card::State>,
     pub carrier_traffic: Mutex<carrier_traffic::State>,
     pub jobs: Jobs,
     pub remote: Mutex<remote::State>,
@@ -69,22 +72,29 @@ pub struct Assist {
 impl Assist {
     /// Reads the settings and starts the inbox watcher and DDNS on `tracker`.
     pub fn start(
-        paths: &Paths, table: Table, jobs: Jobs, tracker: &TaskTracker, shutdown: CancellationToken,
+        paths: &Paths,
+        table: Table,
+        jobs: Jobs,
+        tracker: &TaskTracker,
+        shutdown: CancellationToken,
     ) -> Result<Assist> {
         let dir = paths.state().join("assist");
         fsx::private_dir(&dir)?;
         let inner = Arc::new(Inner {
             balance: Mutex::new(balance::State::load(&dir)),
+            card: tokio::sync::Mutex::new(card::State::load(&dir)),
             carrier_traffic: Mutex::new(carrier_traffic::State::load(&dir)),
             remote: Mutex::new(remote::State::load(&dir)),
             ddns: Mutex::new(ddns::State::load(&dir)),
             dir,
+            tz_path: paths.sys("/etc/TZ"),
             table,
             jobs,
             asking: tokio::sync::Mutex::new(()),
         });
         tracker.spawn(inbox::run(inner.clone(), shutdown.clone()));
-        tracker.spawn(ddns::run(inner.clone(), shutdown));
+        tracker.spawn(ddns::run(inner.clone(), shutdown.clone()));
+        tracker.spawn(card::run_scheduler(inner.clone(), shutdown));
         Ok(Assist { inner })
     }
 

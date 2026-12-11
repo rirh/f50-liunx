@@ -10,12 +10,25 @@ const m: Messages["sms"] = {
       "Pick a conversation on the left to read it, or click “New message”.",
   },
   transport: {
-    title: "The network cannot carry SMS right now",
-    description:
-      "The SIM has no SMS path on the network: IMS {ims}, CS domain {cs}, 5G SMS over NAS {nas}. The modem's SMS settings are fine, yet nothing can be received or sent. IMS (VoLTE/VoNR) registration, or a switch to 4G/NSA mode, is usually needed.",
+    title: "The modem reports all SMS paths unavailable",
+    available: "The modem reports an available SMS path",
+    uncertain: "No SMS path confirmed yet",
+    stale: "SMS path sample is out of date",
+    pending: "Waiting for a modem SMS path sample",
+    legacy: "Limited SMS diagnostics on this device version",
+    legacyDetail:
+      "Legacy readings show IMS registration {ims}, CS {cs}, NAS {nas}. This version omits the IMS SMS mask and full NAS readings.",
+    sample: "View diagnostics · sampled at {time}",
+    description: "SMS over IMS {ims} · CS/SGs {cs} · 5G NAS SMS {nas}",
+    readings:
+      "IMS registration {reg}, functionality mask {mask}, CS registration {cs}. NAS network availability {available}, device permission {allowed}.",
     up: "up",
     down: "down",
     unknown: "unknown",
+    temp4gBtn: "Temporary 4G SMS window (auto-restore)",
+    temp4gTitle: "Temporary 4G SMS window",
+    temp4gStarted: "Temporary 4G SMS window started; will restore network mode afterward",
+    temp4gDone: "4G SMS window finished; network mode restored",
   },
   toast: {
     syncStarted: "Syncing messages from the SIM card",

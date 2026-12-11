@@ -9,7 +9,7 @@ import type { JobStatus } from "@/lib/jobs";
 import { PowerWait } from "@/views/system/settings/components/power-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { clientKeys, getClientStatus, leaveNetwork } from "./api";
 import { JoinDialog, type JoinTarget } from "./components/join-dialog";
 import { ScanCard } from "./components/scan-card";

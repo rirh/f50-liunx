@@ -11,13 +11,15 @@ use f50_core::time::unix_now;
 use serde::Serialize;
 
 use super::codec::{
-    LTE_TABLE, NR_FALLBACK, canonical, cells_of, lte_bands, lte_full, mode_label, nr_bands, nr_read_masks,
+    LTE_TABLE, NR_FALLBACK, canonical, cells_of, lte_bands, lte_full, mode_label, mode_pair, nr_bands, nr_read_masks,
 };
 use crate::shared::{Inner, lock};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct ModeReading {
     pub label: &'static str,
+    /// A known mode only when both configuration fields match its encoding.
+    pub confirmed_label: Option<&'static str>,
     /// The work mode of slot 0, of slot 1, and the primary field (`+SPTESTMODE`).
     pub work: Option<u32>,
     pub gran: Option<u32>,
@@ -45,8 +47,9 @@ pub struct Caps {
 pub struct LockReading {
     pub ts: u64,
     pub mode: ModeReading,
-    /// EN-DC allowed (`+ENDC: 1`; off is 2).
+    /// EN-DC allowed (1) or disabled (2); other and missing answers are unknown.
     pub endc: Option<bool>,
+    pub endc_raw: Option<String>,
     pub lte: Bands,
     pub nr: Bands,
     /// Every locked cell, NR first (`nr:627264,393`).
@@ -87,6 +90,7 @@ pub(crate) async fn read(inner: &Inner) -> Option<LockReading> {
     let tmf: Vec<&str> = tm.as_deref().unwrap_or("").split(',').collect();
     let work = num(tmf.first().copied());
     let gran = num(gran.as_deref());
+    let label = mode_label(work, gran);
     let mut lte_locked = ltem.as_deref().and_then(lte_bands).map(|b| canonical(&b)).unwrap_or_default();
     // the read-back as it is: a lock the panel did not save shows as that lock; only one holding every band of the
     // table is automatic (it is what a cleared mask reads back as)
@@ -110,13 +114,19 @@ pub(crate) async fn read(inner: &Inner) -> Option<LockReading> {
     Some(LockReading {
         ts: unix_now(),
         mode: ModeReading {
-            label: mode_label(work, gran),
+            label,
+            confirmed_label: (work.zip(gran) == Some(mode_pair(label))).then_some(label),
             work,
             gran,
             m1: num(tmf.get(1).copied()).or(Some(134)),
             prim: num(tmf.get(2).copied()).or(Some(0)),
         },
-        endc: num(endc.as_deref()).map(|v| v == 1),
+        endc: match endc.as_deref() {
+            Some("1") => Some(true),
+            Some("2") => Some(false),
+            _ => None,
+        },
+        endc_raw: endc,
         lte: Bands { locked: lte_locked, raw: ltem },
         nr: Bands { locked: nr_locked, raw: nrm },
         cells,
@@ -129,8 +139,10 @@ pub(crate) fn cached(inner: &Inner) -> Option<Arc<LockReading>> {
     lock(&inner.lock_cache).clone()
 }
 
-pub(crate) fn store(inner: &Inner, r: LockReading) {
-    *lock(&inner.lock_cache) = Some(Arc::new(r));
+pub(crate) fn store(inner: &Inner, r: LockReading) -> Arc<LockReading> {
+    let r = Arc::new(r);
+    *lock(&inner.lock_cache) = Some(r.clone());
+    r
 }
 
 /// Reads now and keeps it; false when the modem answered none of the lock reads.

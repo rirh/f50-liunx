@@ -3,7 +3,13 @@ import { DataTable } from "@/components/f50/data-table";
 import { FillMeter } from "@/components/f50/fill-meter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Collapsible,
   CollapsibleContent,
@@ -142,11 +148,11 @@ function zoneName(zone: string): string {
 
 const deg = (mc: number) => `${(mc / 1000).toFixed(1)} °C`;
 
-/** How far the nearest passive trip point (where the kernel starts slowing the CPU) is above its zone's temperature. */
+/** Distance from a zone's temperature to the closest configured passive cooling threshold. */
 function headroom(zones: ThermalZone[]): number | null {
   let best: number | null = null;
   for (const z of zones) {
-    if (z.temp == null) continue;
+    if (z.temp == null || z.mode === "disabled") continue;
     for (const trip of z.trips) {
       if (trip.type !== "passive" || trip.temp == null || trip.temp <= 0)
         continue;
@@ -164,9 +170,11 @@ function headroom(zones: ThermalZone[]): number | null {
  */
 export function ThermalCard({
   zones,
+  heatAlarm,
   throttling,
 }: {
   zones: ThermalZone[];
+  heatAlarm?: boolean;
   throttling: boolean;
 }) {
   const [all, setAll] = useState(false);
@@ -174,14 +182,20 @@ export function ThermalCard({
   const hottest = sorted.find((z) => z.temp != null) ?? null;
   const room = headroom(zones);
   const hot = hottest?.temp ?? 0;
-  const level =
-    throttling || hot >= 85_000 ? "hot" : hot >= 70_000 ? "warm" : "ok";
+  const level = hot >= 85_000 ? "hot" : hot >= 70_000 ? "warm" : "ok";
   const shown = all ? sorted : sorted.slice(0, FIRST);
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>{t("system.cpu.thermal.title")}</CardTitle>
+        {heatAlarm && (
+          <CardAction>
+            <Badge variant="destructive">
+              {t("system.overview.live.heatTitle")}
+            </Badge>
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {hottest?.temp != null ? (

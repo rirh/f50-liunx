@@ -55,12 +55,14 @@ export function StatTiles({
         }
         percent={live?.cpu ?? null}
         hint={
-          s?.load
-            ? t("system.overview.live.cpuHint", {
-                n: s.load.n,
-                freqs: formatMhz(peak),
-              })
-            : undefined
+          s?.cpu_throttling
+            ? t("dashboard.hero.cpuThrottling")
+            : s?.load
+              ? t("system.overview.live.cpuHint", {
+                  n: s.load.n,
+                  freqs: formatMhz(peak),
+                })
+              : undefined
         }
       />
       <FillMeter

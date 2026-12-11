@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { PageHeader } from "@/components/f50/page-header";
+import { PasswordInput } from "@/components/f50/password-input";
 import { PendingButton } from "@/components/f50/pending-button";
 import { QueryState } from "@/components/f50/query-state";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -38,7 +39,7 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 /** One record: `target` is `router` or a LAN device's MAC (AAAA only). */
 interface DdnsRecord {
@@ -309,11 +310,10 @@ function SettingsForm({ d }: { d: DdnsInfo }) {
                 <FieldLabel htmlFor="ddns-token">
                   {t("network.ddns.token")}
                 </FieldLabel>
-                <Input
+                <PasswordInput
                   id="ddns-token"
-                  type="password"
                   value={token}
-                  onChange={(e) => setToken(e.target.value)}
+                  onChange={setToken}
                   placeholder={
                     d.token_set
                       ? t("network.ddns.tokenKeep", {
@@ -323,7 +323,6 @@ function SettingsForm({ d }: { d: DdnsInfo }) {
                   }
                   autoComplete="off"
                   spellCheck={false}
-                  className="font-mono text-base sm:text-sm"
                 />
                 <FieldDescription>
                   {t("network.ddns.tokenHint")}

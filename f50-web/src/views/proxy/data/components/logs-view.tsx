@@ -24,7 +24,7 @@ import {
   PlayIcon,
   Trash2Icon,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { useLogs } from "../../queries";
 import type { LogLevel, LogLine } from "../../types";
 

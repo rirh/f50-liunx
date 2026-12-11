@@ -251,6 +251,28 @@ impl Push {
         r.map(|()| json!({ "sent": true })).map_err(|e| Error::failed(e.msg))
     }
 
+    /// Sends a system notification using the saved Telegram bot credentials (does not require SMS forwarding enabled).
+    pub async fn notify(&self, text: &str) -> Result<Value> {
+        let cfg = self.config();
+        if cfg.token.is_empty() {
+            return Err(Error::bad_value("token"));
+        }
+        if cfg.chat_id.is_empty() || is_own_bot(&cfg) {
+            return Err(Error::bad_value("chat_id"));
+        }
+        let clipped: String = if text.chars().count() > TEXT_MAX_CHARS {
+            let mut t: String = text.chars().take(TEXT_MAX_CHARS.saturating_sub(1)).collect();
+            t.push('…');
+            t
+        } else {
+            text.to_owned()
+        };
+        let bounded = truncate_bytes(&clipped, 4 * TEXT_MAX_CHARS);
+        let r = send(&cfg, self.via(&cfg), bounded).await;
+        self.record(None, r.as_ref().err().map(|e| e.msg.clone()));
+        r.map(|()| json!({ "sent": true })).map_err(|e| Error::failed(e.msg))
+    }
+
     /// Hands newly pooled received messages to the sender; nothing happens while push is off.
     pub fn offer(&self, msgs: &[Message]) {
         if !self.lock().cfg.ready() {

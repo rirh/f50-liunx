@@ -150,12 +150,20 @@ export function filterRegex(filter: string): RegExp | null {
   }
 }
 
-/** The group's members: nodes that still exist first, then filter matches, no repeats. */
+/** The group's members: when filter is set, explicit nodes -> filter matches -> built-in actions; otherwise nodes as listed. */
 export function groupMembers(group: RouteGroup, nodeNames: string[]): string[] {
-  const out = (group.nodes ?? []).filter((n) => nodeNames.includes(n));
-  const re = group.filter ? filterRegex(group.filter) : null;
-  if (re) for (const n of nodeNames) if (re.test(n)) out.push(n);
-  return [...new Set(out)];
+  const listed = group.nodes ?? [];
+  if (!group.filter) {
+    const out = listed.filter(
+      (n) => nodeNames.includes(n) || RESERVED_OUTBOUNDS.includes(n),
+    );
+    return [...new Set(out)];
+  }
+  const explicit = listed.filter((n) => nodeNames.includes(n));
+  const builtins = listed.filter((n) => RESERVED_OUTBOUNDS.includes(n));
+  const re = filterRegex(group.filter);
+  const matched = re ? nodeNames.filter((n) => re.test(n)) : [];
+  return [...new Set([...explicit, ...matched, ...builtins])];
 }
 
 /** Why a group name can't be used, or null. */

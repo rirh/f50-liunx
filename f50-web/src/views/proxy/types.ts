@@ -5,7 +5,23 @@ export type ProxyState = "off" | "starting" | "running" | "error";
 export type LogLevel = "error" | "warning" | "info" | "debug";
 export type GroupType = "select" | "urltest" | "fallback";
 
-export type NodeKind = "link" | "anytls" | "naive" | "hy2" | "";
+export type NodeKind =
+  | "link"
+  | "vless"
+  | "vmess"
+  | "trojan"
+  | "ss"
+  | "hy2"
+  | "hysteria"
+  | "tuic"
+  | "anytls"
+  | "naive"
+  | "shadowtls"
+  | "wireguard"
+  | "socks5"
+  | "http"
+  | "ssh"
+  | "";
 
 /** A node as the engine read its share link, plus f50d's id and 前置代理. */
 export interface ProxyNode {
@@ -104,6 +120,7 @@ export interface ProxySettings {
   subscription_refresh_hours: number;
   rule_sets_url: string;
   auto_failover: boolean;
+  fail_closed?: boolean;
   log_level: LogLevel;
 }
 
@@ -158,6 +175,8 @@ export interface ProxyStatus {
   mem: number;
   engine: string | null;
   intercept_router: boolean;
+  fail_closed?: boolean;
+  blocked?: boolean;
   groups: GroupStatus[];
   health: Health | null;
 }
@@ -220,6 +239,7 @@ export interface SettingsArgs {
   subscription_refresh_hours?: number;
   rule_sets_url?: string;
   auto_failover?: boolean;
+  fail_closed?: boolean;
   log_level?: LogLevel;
 }
 

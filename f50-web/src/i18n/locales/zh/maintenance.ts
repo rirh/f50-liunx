@@ -81,7 +81,14 @@ export default {
       reading: "读取中",
       auto: "自动刷新",
     },
+    scope: {
+      all: "全部日志",
+      services: "仅服务日志",
+      errors: "仅错误与警告",
+      kernel: "仅内核日志",
+    },
     toolbar: {
+      scopeAria: "日志视图",
       filterPlaceholder: "筛选（不区分大小写）",
       filterAria: "筛选日志",
       linesAria: "每类日志的行数",

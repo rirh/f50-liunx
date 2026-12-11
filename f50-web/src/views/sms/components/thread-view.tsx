@@ -52,56 +52,52 @@ export function ThreadView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center px-3 pt-3 pb-2">
-        <div className="flex">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="rounded-full md:hidden"
-            aria-label={t("sms.thread.back")}
-            onClick={onBack}
-          >
-            <ArrowLeftIcon />
-          </Button>
-        </div>
-        <div
-          className="flex min-w-0 flex-col items-center gap-1"
-          title={
-            thread.isPending
-              ? undefined
-              : t("sms.thread.count", { count: total })
-          }
+      <div className="flex shrink-0 items-center gap-3 border-b border-border/60 bg-background/80 px-4 py-2.5 backdrop-blur-sm">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-full md:hidden"
+          aria-label={t("sms.thread.back")}
+          onClick={onBack}
         >
-          <UserAvatar name={peer} className="size-10" />
-          <span className="max-w-60 truncate text-xs font-medium tabular-nums">
-            {peer}
-          </span>
+          <ArrowLeftIcon />
+        </Button>
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <UserAvatar name={peer} className="size-9 shrink-0" />
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate text-sm font-semibold tabular-nums">
+              {peer}
+            </span>
+            {!thread.isPending && (
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                {t("sms.thread.count", { count: total })}
+              </span>
+            )}
+          </div>
         </div>
-        <div className="flex justify-end">
-          <DeleteDialog
-            title={t("sms.thread.deleteConversationTitle")}
-            description={t("sms.thread.deleteConversationDescription", {
-              peer,
-              count: total,
-            })}
-            onConfirm={(sim) =>
-              delConv.mutate({ peer, sim }, { onSuccess: onBack })
-            }
-            trigger={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="rounded-full text-muted-foreground hover:text-destructive"
-                title={t("sms.thread.deleteConversation")}
-                aria-label={t("sms.thread.deleteConversation")}
-                disabled={delConv.isPending || total === 0}
-                aria-busy={delConv.isPending}
-              >
-                <Trash2Icon />
-              </Button>
-            }
-          />
-        </div>
+        <DeleteDialog
+          title={t("sms.thread.deleteConversationTitle")}
+          description={t("sms.thread.deleteConversationDescription", {
+            peer,
+            count: total,
+          })}
+          onConfirm={(sim) =>
+            delConv.mutate({ peer, sim }, { onSuccess: onBack })
+          }
+          trigger={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="rounded-full text-muted-foreground hover:text-destructive"
+              title={t("sms.thread.deleteConversation")}
+              aria-label={t("sms.thread.deleteConversation")}
+              disabled={delConv.isPending || total === 0}
+              aria-busy={delConv.isPending}
+            >
+              <Trash2Icon />
+            </Button>
+          }
+        />
       </div>
 
       <div

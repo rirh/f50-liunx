@@ -21,6 +21,7 @@ help:
 	  '  make kernel          用 docker 构建 5.4 内核和模块到 out/（install 需要）' \
 	  '  make kernel-mainline 构建主线内核和 UMS9620 参考设备树，供移植调试' \
 	  '  make clean           清理 f50d、代理引擎和网页的构建产物' \
+	  '  make update-version  同步更新全仓版本号为上海时间 ($(VERSION))' \
 	  '  make release         推送新版本标签，由 GitHub Actions 构建并发布固件' \
 	  '' \
 	  '测试' \

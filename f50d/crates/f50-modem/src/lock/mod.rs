@@ -30,6 +30,7 @@ pub(crate) fn get(inner: &std::sync::Arc<Inner>, fresh: bool) -> Value {
         read::spawn_refresh(inner);
     }
     json!({
+        "requested_mode": state::load(inner.paths(), codec::Kind::Mode),
         "auto_apply": state::auto_apply(inner.paths()),
         "reset": lock(&inner.reset_result).clone(),
         "lock": reading.as_deref(),

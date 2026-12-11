@@ -44,7 +44,9 @@ export interface CpuStatus {
   /** A profile was chosen and saved (else the default applies). */
   saved: boolean;
   profiles: CpuProfile[];
-  /** A cpufreq cooling device is capping, or the thermal guard's alarm is on. */
+  /** Older daemons combine the heat alarm with throttling and omit this field. */
+  heat_alarm?: boolean;
+  /** The kernel or the thermal guard is limiting CPU frequency. */
   throttling: boolean;
   thermal: ThermalZone[];
   policies: CpuPolicy[];

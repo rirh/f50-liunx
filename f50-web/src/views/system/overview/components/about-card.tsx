@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { PendingButton } from "@/components/f50/pending-button";
+import { formatBuildTime } from "@/components/ui/app-info";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,13 +13,19 @@ import {
 } from "@/lib/format";
 import { useMutation } from "@tanstack/react-query";
 import { EyeIcon, EyeOffIcon, PencilIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { Group, Row } from "@/components/f50/grouped-list";
 import { OwnNumberDialog } from "./own-number-dialog";
 import { getOwnNumber } from "../api";
 import type { LiveStatus } from "../hooks/use-live-status";
 import type { Disk, SystemInfo } from "../types";
 import { diskPercent, formatPercent, kb } from "../utils";
+import { version as webVersion } from "../../../../../package.json";
+
+const WEB_BUILT_AT = formatBuildTime(
+  import.meta.env.VITE_BUILD_TIME,
+  "Asia/Shanghai",
+);
 
 const MSISDN_SRC = {
   sim: "system.overview.info.msisdnSrc.sim",
@@ -183,6 +190,11 @@ export function AboutCard({
               </Row>
               <Row label={t("system.overview.info.ownNumber")}>
                 <OwnNumber />
+              </Row>
+              <Row label={t("app.build.label")} mono>
+                <span title={`${t("app.build.builtAt")} ${WEB_BUILT_AT}`}>
+                  v{webVersion}
+                </span>
               </Row>
             </Group>
             <Group title={t("system.overview.info.sections.time")}>

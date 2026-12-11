@@ -82,6 +82,9 @@ const TELEGRAM_IPS = [
   "2a0a:f280::/32",
 ];
 
+/** Anthropic's published IPv4 / IPv6 ranges (direct-IP API/SDK clients). */
+const ANTHROPIC_IPS = ["160.79.104.0/23", "2607:6bc0::/48"];
+
 export const APP_PACKS: readonly AppPack[] = [
   {
     id: "openai",
@@ -95,7 +98,7 @@ export const APP_PACKS: readonly AppPack[] = [
     logo: claude,
     name: "Claude",
     icon: AsteriskIcon,
-    match: { rule_set: ["geosite-anthropic"] },
+    match: { rule_set: ["geosite-anthropic"], ip_cidr: ANTHROPIC_IPS },
   },
   {
     id: "gemini",

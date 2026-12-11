@@ -12,7 +12,7 @@ import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { CopyIcon, EllipsisIcon, Trash2Icon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { linkify } from "../lib/linkify";
 import { smsFullTime } from "../lib/time";
 import type { SmsMessage } from "../types";

@@ -13,7 +13,7 @@ import { reportFormError } from "@/lib/form-error";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { SettingRow } from "./setting-row";
 import { infoKey, setHostname } from "../api";
 import { type HostnameValues, hostnameSchema } from "../schemas";

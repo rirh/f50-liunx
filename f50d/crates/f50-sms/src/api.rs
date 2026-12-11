@@ -64,6 +64,7 @@ const PUSH_TEST: &[Field] = &[
     Field::opt("api", API),
     Field::opt("proxy", Rule::Bool),
 ];
+const PUSH_NOTIFY: &[Field] = &[Field::secret("text", Rule::Body { max_chars: 4096 }, true)];
 
 fn push_change(p: &Params) -> PushChange {
     let s = |k: &str| p.str(k).map(str::to_owned);
@@ -85,13 +86,14 @@ fn page(p: &Params) -> Page {
 
 pub(crate) fn object(sms: Sms) -> Object {
     let (a, b, c, d, e, f) = (sms.clone(), sms.clone(), sms.clone(), sms.clone(), sms.clone(), sms.clone());
-    let (g, h, i, unread, recipients) = (sms.clone(), sms.clone(), sms.clone(), sms.clone(), sms);
+    let (g, h, i, j, unread, recipients) = (sms.clone(), sms.clone(), sms.clone(), sms.clone(), sms.clone(), sms);
     Object::builder("f50.sms")
         .method(
             "list",
             Access::Write,
             LIST,
-            "Conversations newest first with unread counts, or one conversation's messages (peer).",
+            "Conversations newest first with unread counts, or one conversation's messages (peer). \
+                Includes the cached SMS bearer indications and their sample time (transport.at, Unix seconds).",
             move |p: Params| {
                 let s = a.clone();
                 async move { s.list(page(&p), p.str("peer").map(str::to_owned)).await }
@@ -145,7 +147,8 @@ pub(crate) fn object(sms: Sms) -> Object {
             "sync",
             Access::Write,
             &[],
-            "Restores SMS notifications and moves stored messages into the pool as a job.",
+            "Restores SMS notifications and moves stored messages into the pool as a job. \
+                Scans SIM and modem storage and deletes each supported incoming PDU from its original slot after parking it on disk.",
             move |_p: Params| {
                 let r = e.sync();
                 async { r.map(|job| json!({ "job": job, "started": true })) }
@@ -193,6 +196,19 @@ pub(crate) fn object(sms: Sms) -> Object {
                 async move { s.push().test(change).await }
             },
         )
+        .method(
+            "push_notify",
+            Access::Write,
+            PUSH_NOTIFY,
+            "Sends a notification using the saved Telegram bot settings.",
+            move |p: Params| {
+                let s = j.clone();
+                async move {
+                    let text = p.need_str("text")?.to_owned();
+                    s.push().notify(&text).await
+                }
+            },
+        )
         .build()
 }
 
@@ -230,5 +246,7 @@ mod tests {
         ] {
             assert!(validate(PUSH_SET, &bad).is_err(), "{bad}");
         }
+        assert!(validate(PUSH_NOTIFY, &json!({"text": "- SIM alert"})).is_ok());
+        assert!(validate(PUSH_NOTIFY, &json!({"text": ""})).is_err());
     }
 }

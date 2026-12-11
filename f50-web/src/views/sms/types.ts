@@ -46,19 +46,16 @@ export interface SimStorage {
   at: number;
 }
 
-/**
- * The network's SMS paths as the last sync read them (crates/f50-sms/src/transport.rs); `null`: the modem did not say.
- * `ready: false`: no path at all, so nothing can be received or sent whatever the modem's SMS settings.
- */
+/** Last SMS bearer indications. New raw fields are absent on older daemons. */
 export interface SmsTransport {
-  /** Registered on IMS (SMS over IP). */
   ims: boolean | null;
-  /** Registered in the CS domain or for SMS only (SMS over CS/SGs). */
+  ims_reg?: number | null;
+  ims_ext?: number | null;
   cs: boolean | null;
-  /** The `+CREG` stat behind `cs` (8: emergency only). */
   cs_stat: number | null;
-  /** 5G SA SMS over NAS allowed by the network. */
   nas: boolean | null;
+  nas_available?: number | null;
+  nas_allowed?: number | null;
   ready: boolean | null;
   /** Unix seconds. */
   at: number;

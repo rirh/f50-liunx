@@ -77,11 +77,7 @@ fn list(items: impl IntoIterator<Item = String>) -> String {
     items.into_iter().collect::<Vec<_>>().join(", ")
 }
 
-/// The whole `nft -f` file: the old table removed (made first so the delete never fails) and the new one.
-pub(crate) fn ruleset(s: &Spec) -> String {
-    let mut t = String::new();
-    let port = s.tproxy_port;
-    let mark = s.mark;
+fn write_sets(t: &mut String, s: &Spec) {
     let _ = writeln!(t, "table inet {TABLE}\ndelete table inet {TABLE}\ntable inet {TABLE} {{");
     let _ = writeln!(
         t,
@@ -105,6 +101,14 @@ pub(crate) fn ruleset(s: &Spec) -> String {
         let _ = writeln!(t, "\t\telements = {{ {} }}", list(macs));
     }
     let _ = writeln!(t, "\t}}");
+}
+
+/// The whole `nft -f` file: the old table removed (made first so the delete never fails) and the new one.
+pub(crate) fn ruleset(s: &Spec) -> String {
+    let mut t = String::new();
+    let port = s.tproxy_port;
+    let mark = s.mark;
+    write_sets(&mut t, s);
 
     let dns4 = format!(
         "meta nfproto ipv4 meta l4proto {{ tcp, udp }} th dport 53 fib daddr type != local meta mark set {FWMARK:#x}"
@@ -143,6 +147,38 @@ pub(crate) fn ruleset(s: &Spec) -> String {
             let _ = writeln!(t, "\t\t{b}");
         }
         let _ = writeln!(t, "\t\tmeta l4proto {{ tcp, udp }} meta mark set {FWMARK:#x}");
+        let _ = writeln!(t, "\t}}");
+    }
+    let _ = writeln!(t, "}}");
+    t
+}
+
+/// Kill-switch `nft -f` file: drops forwarded LAN and (when `intercept_router`) router internet traffic
+/// while preserving local UI/LAN management, bypassed MACs, and the engine's own `mark`ed probes.
+pub(crate) fn block_ruleset(s: &Spec) -> String {
+    let mut t = String::new();
+    let mark = s.mark;
+    write_sets(&mut t, s);
+
+    let bypass = ["fib daddr type local return", "ip daddr @bypass4 return", "ip6 daddr @bypass6 return"];
+
+    let _ = writeln!(t, "\tchain forward {{\n\t\ttype filter hook forward priority filter; policy accept;");
+    let _ = writeln!(t, "\t\tmeta mark {mark:#x} return");
+    let _ = writeln!(t, "\t\tiifname != @lan_if return");
+    let _ = writeln!(t, "\t\tether saddr @bypass_mac return");
+    for b in bypass {
+        let _ = writeln!(t, "\t\t{b}");
+    }
+    let _ = writeln!(t, "\t\tdrop");
+    let _ = writeln!(t, "\t}}");
+
+    if s.intercept_router {
+        let _ = writeln!(t, "\tchain output {{\n\t\ttype filter hook output priority filter; policy accept;");
+        let _ = writeln!(t, "\t\tmeta mark {mark:#x} return");
+        for b in bypass {
+            let _ = writeln!(t, "\t\t{b}");
+        }
+        let _ = writeln!(t, "\t\tdrop");
         let _ = writeln!(t, "\t}}");
     }
     let _ = writeln!(t, "}}");
@@ -270,6 +306,24 @@ mod tests {
         assert!(t.contains("chain prerouting"));
         assert_eq!(t.matches('{').count(), t.matches('}').count());
         assert_eq!(removal(), "table inet f50_proxy\ndelete table inet f50_proxy\n");
+    }
+
+    #[test]
+    fn block_ruleset_with_and_without_router() {
+        let t = block_ruleset(&spec());
+        assert!(t.starts_with("table inet f50_proxy\ndelete table inet f50_proxy\ntable inet f50_proxy {\n"));
+        assert!(t.contains("chain forward {\n\t\ttype filter hook forward priority filter; policy accept;"));
+        assert!(t.contains("iifname != @lan_if return"));
+        assert!(t.contains("ether saddr @bypass_mac return"));
+        assert!(t.contains("chain output {\n\t\ttype filter hook output priority filter; policy accept;"));
+        assert!(t.contains("meta mark 0xff return"));
+        assert!(t.contains("\t\tdrop\n"));
+        assert_eq!(t.matches('{').count(), t.matches('}').count());
+
+        let no_router = block_ruleset(&Spec { intercept_router: false, ..spec() });
+        assert!(no_router.contains("chain forward"));
+        assert!(!no_router.contains("chain output"));
+        assert_eq!(no_router.matches('{').count(), no_router.matches('}').count());
     }
 
     #[test]

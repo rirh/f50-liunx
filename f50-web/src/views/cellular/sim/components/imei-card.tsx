@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { FormDialog } from "@/components/f50/form-dialog";
+import { Group, Row } from "@/components/f50/grouped-list";
 import { JobProgress } from "@/components/f50/job-progress";
 import { KvList } from "@/components/f50/kv-list";
 import { QueryState } from "@/components/f50/query-state";
@@ -8,19 +9,21 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
-import { errorMessage } from "@/lib/format";
+import { copyText } from "@/lib/clipboard";
+import { errorMessage, formatTime } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { getIdentity } from "../../signal/api";
 import { setImei } from "../api";
-import type { SimStatus } from "../types";
+import { maskIccid, maskPhone } from "../presets";
+import type { SimCardDetails, SimStatus } from "../types";
 
 const IDENTITY_KEY = ["modem", "identity"] as const;
 const SLOT_LABEL = {
@@ -40,17 +43,48 @@ function validImei(value: string) {
   return sum !== 0 && sum % 10 === 0;
 }
 
-export function ImeiCard({ sim }: { sim: SimStatus }) {
+function CopyIconBtn({ label, value }: { label: string; value: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      aria-label={label}
+      onClick={async () => {
+        try {
+          await copyText(value);
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+          toast.success(t("cellular.sim.card.copiedLabel", { label }));
+        } catch (e) {
+          toast.error(t("cellular.sim.card.copyFailed"), {
+            description: errorMessage(e),
+          });
+        }
+      }}
+    >
+      {done ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+    </Button>
+  );
+}
+
+export function ImeiCard({
+  sim,
+  card,
+}: {
+  sim: SimStatus;
+  card?: SimCardDetails;
+}) {
   const qc = useQueryClient();
-  const [revealed, setRevealed] = useState(true);
+  const [unmasked, setUnmasked] = useState(false);
   const [editSlot, setEditSlot] = useState<1 | 2 | null>(null);
   const [imei, setImeiInput] = useState("");
   const [job, setJob] = useState<{ id: string; running: boolean } | null>(null);
   const identity = useQuery({
     queryKey: IDENTITY_KEY,
     queryFn: ({ signal }) => getIdentity(signal),
-    enabled: revealed,
-    refetchInterval: revealed ? 10_000 : false,
+    refetchInterval: 10_000,
     retry: false,
   });
   const save = useMutation({
@@ -72,24 +106,75 @@ export function ImeiCard({ sim }: { sim: SimStatus }) {
   return (
     <Card className="lg:col-span-2">
       <CardHeader>
-        <CardTitle>IMEI</CardTitle>
-        <CardDescription>{t("cellular.sim.imei.description")}</CardDescription>
+        <CardTitle>{t("cellular.sim.imei.title")}</CardTitle>
         <CardAction>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            aria-expanded={revealed}
-            aria-controls="sim-imei-values"
-            onClick={() => setRevealed(!revealed)}
+            aria-pressed={unmasked}
+            onClick={() => setUnmasked((v) => !v)}
           >
-            {t(revealed ? "common.action.hide" : "common.action.show")}
+            {unmasked ? (
+              <EyeOffIcon data-icon="inline-start" />
+            ) : (
+              <EyeIcon data-icon="inline-start" />
+            )}
+            {t(
+              unmasked
+                ? "cellular.sim.imei.mask"
+                : "cellular.sim.imei.showFull",
+            )}
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent id="sim-imei-values" hidden={!revealed}>
-        {revealed && (
-          <QueryState query={identity} skeletonRows={slots.length}>
+      <CardContent id="sim-imei-values" className="flex flex-col gap-4">
+        {card && (
+          <Group title={t("cellular.sim.card.hardwareTitle")}>
+            <Row label="ICCID" mono>
+              <span className="inline-flex items-center gap-1.5">
+                <span>
+                  {card.iccid
+                    ? unmasked
+                      ? card.iccid
+                      : maskIccid(card.iccid)
+                    : "—"}
+                </span>
+                {card.iccid && (
+                  <CopyIconBtn label="ICCID" value={card.iccid} />
+                )}
+              </span>
+            </Row>
+            <Row label={t("cellular.sim.card.ownNumber")} mono>
+              <span className="inline-flex items-center gap-1.5">
+                <span>
+                  {card.msisdn
+                    ? unmasked
+                      ? card.msisdn
+                      : maskPhone(card.msisdn)
+                    : t("cellular.sim.card.notRead")}
+                </span>
+                {card.msisdn && (
+                  <CopyIconBtn
+                    label={t("cellular.sim.card.ownNumber")}
+                    value={card.msisdn}
+                  />
+                )}
+              </span>
+            </Row>
+            <Row label="IMSI" mono>
+              <span className="inline-flex items-center gap-1.5">
+                <span>{card.imsi ?? "—"}</span>
+                {card.imsi && <CopyIconBtn label="IMSI" value={card.imsi} />}
+              </span>
+            </Row>
+            <Row label={t("cellular.sim.card.firstSeen")}>
+              {card.first_seen_at ? formatTime(card.first_seen_at) : "—"}
+            </Row>
+          </Group>
+        )}
+
+        <QueryState query={identity} skeletonRows={slots.length}>
             {(d) => (
               <KvList
                 items={slots.map((slot) => {
@@ -106,7 +191,9 @@ export function ImeiCard({ sim }: { sim: SimStatus }) {
                       <div className="flex flex-col gap-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           {value ? (
-                            <span className="font-mono tabular-nums">{value}</span>
+                            <span className="font-mono tabular-nums">
+                              {value}
+                            </span>
                           ) : (
                             <span className="text-muted-foreground">
                               {t("cellular.sim.imei.unknown")}
@@ -135,7 +222,9 @@ export function ImeiCard({ sim }: { sim: SimStatus }) {
                         <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
                           <span>{t("cellular.sim.imei.original")}</span>
                           {original ? (
-                            <span className="font-mono tabular-nums">{original}</span>
+                            <span className="font-mono tabular-nums">
+                              {original}
+                            </span>
                           ) : (
                             <span>{t("cellular.sim.imei.originalUnknown")}</span>
                           )}
@@ -147,7 +236,6 @@ export function ImeiCard({ sim }: { sim: SimStatus }) {
               />
             )}
           </QueryState>
-        )}
       </CardContent>
       {job && (
         <CardContent>

@@ -36,6 +36,10 @@ fn members(g: &Value) -> Vec<String> {
     g["nodes"].as_array().map(|n| n.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
 }
 
+fn is_builtin_member(name: &str) -> bool {
+    matches!(name, "direct" | "block" | "proxy")
+}
+
 /// The groups as they stand without the engine.
 pub(crate) fn idle(p: &Profile, delays: &HashMap<String, Option<i64>>) -> Vec<Value> {
     let picks = p.selections();
@@ -43,8 +47,8 @@ pub(crate) fn idle(p: &Profile, delays: &HashMap<String, Option<i64>>) -> Vec<Va
         .iter()
         .map(|g| {
             let members = members(g);
-            let delay = |n: &str| delays.get(n).copied();
-            let alive = |n: &str| delay(n).is_none_or(|d| d.is_some());
+            let delay = |n: &str| if is_builtin_member(n) { None } else { delays.get(n).copied() };
+            let alive = |n: &str| is_builtin_member(n) || delay(n).is_none_or(|d| d.is_some());
             let first = members.first().cloned().unwrap_or_default();
             let selected = match g["type"].as_str() {
                 Some("select") => g["name"]
@@ -55,9 +59,19 @@ pub(crate) fn idle(p: &Profile, delays: &HashMap<String, Option<i64>>) -> Vec<Va
                     .unwrap_or(first),
                 Some("urltest") => members
                     .iter()
+                    .filter(|n| !is_builtin_member(n))
                     .filter_map(|n| delay(n).flatten().map(|ms| (ms, n)))
                     .min_by_key(|(ms, _)| *ms)
-                    .map_or(first, |(_, n)| n.clone()),
+                    .map(|(_, n)| n.clone())
+                    .unwrap_or_else(|| {
+                        let proxies: Vec<&String> = members.iter().filter(|n| !is_builtin_member(n)).collect();
+                        let all_failed = !proxies.is_empty() && proxies.iter().all(|n| delay(n) == Some(None));
+                        if all_failed {
+                            members.iter().find(|n| is_builtin_member(n)).cloned().unwrap_or(first)
+                        } else {
+                            proxies.first().map(|n| (*n).clone()).unwrap_or(first)
+                        }
+                    }),
                 _ => members.iter().find(|n| alive(n)).cloned().unwrap_or(first),
             };
             json!({
@@ -220,5 +234,30 @@ mod tests {
         assert_eq!(g[1]["nodes"][2], json!({"name": "JP", "delay_ms": 90, "alive": true}));
         p.group_selections.clear();
         assert_eq!(idle(&p, &HashMap::new())[0]["selected"], "HK");
+    }
+
+    #[test]
+    fn idle_groups_support_builtin_fallback_actions() {
+        let mut p = Profile::default();
+        let info = json!({"groups": [
+            {"name": "断网保底", "type": "fallback", "nodes": ["HK", "block"]},
+            {"name": "测速直连", "type": "urltest", "nodes": ["HK", "direct"]},
+        ]});
+        p.configs.push(Config { id: "c1".into(), info: Some(info), ..Config::default() });
+        p.active_config = "c1".into();
+
+        // Untested or healthy proxy node stays selected.
+        let up = HashMap::from([("HK".to_owned(), Some(80))]);
+        let g_up = idle(&p, &up);
+        assert_eq!(g_up[0]["selected"], "HK");
+        assert_eq!(g_up[1]["selected"], "HK");
+        assert_eq!(g_up[0]["nodes"][1], json!({"name": "block", "delay_ms": null, "alive": true}));
+
+        // Failed proxy node falls back to block / direct.
+        let down = HashMap::from([("HK".to_owned(), None)]);
+        let g_down = idle(&p, &down);
+        assert_eq!(g_down[0]["selected"], "block");
+        assert_eq!(g_down[1]["selected"], "direct");
+        assert_eq!(g_down[0]["nodes"][1], json!({"name": "block", "delay_ms": null, "alive": true}));
     }
 }

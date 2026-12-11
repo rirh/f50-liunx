@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 import { errorMessage, formatBytes, formatTime } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageSquareIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { getCarrierTraffic, queryCarrierTraffic, trafficKeys } from "../api";
 
 function formatAllowance(bytes: number) {

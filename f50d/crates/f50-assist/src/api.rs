@@ -136,5 +136,5 @@ pub(crate) fn objects(inner: &Arc<Inner>) -> Vec<Object> {
             async move { ddns::update_now(&i).await }
         })
         .build();
-    vec![balance, crate::carrier_traffic::object(inner), remote, ddns]
+    vec![balance, crate::card::object(inner), crate::carrier_traffic::object(inner), remote, ddns]
 }
