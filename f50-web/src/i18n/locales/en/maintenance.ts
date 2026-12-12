@@ -100,6 +100,7 @@ const m: Messages["maintenance"] = {
       kernel: "Kernel only",
     },
     toolbar: {
+      clearHint: "Clear the view and keep logs on the device",
       scopeAria: "Log view",
       filterPlaceholder: "Filter (case-insensitive)",
       filterAria: "Filter logs",

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Terminal,
   TerminalButton,
@@ -11,7 +11,7 @@ import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { useAtom } from "jotai";
 import {
@@ -19,9 +19,10 @@ import {
   DownloadIcon,
   RefreshCwIcon,
   TimerResetIcon,
+  Trash2Icon,
 } from "lucide-react";
 import { toast } from "@/components/ui/toast";
-import { getLogs, getLogsMark, logsKey, logsMarkKey } from "./api";
+import { getLogs, getLogsMark, logsAll, logsKey, logsMarkKey } from "./api";
 import { LogLines } from "./components/log-viewer";
 import { filterLogLines } from "./filter";
 import { autoRefreshAtom, filterAtom, linesAtom, scopeAtom } from "./store";
@@ -47,9 +48,11 @@ function download(text: string) {
 
 /**
  * dmesg and logread in one terminal that fills the page: line count, live state (or auto-refresh while the stream is
- * down), refresh, copy and download in its title bar, a `grep` prompt under the scrollback to filter (case-insensitive; section headers always stay).
+ * down), refresh, copy, download and clear. The `grep` prompt filters the remaining lines.
  */
 export default function Page() {
+  const queryClient = useQueryClient();
+  const [cleared, setCleared] = useState<(string | undefined)[]>([]);
   const [lines, setLines] = useAtom(linesAtom);
   const [scope, setScope] = useAtom(scopeAtom);
   const [auto, setAuto] = useAtom(autoRefreshAtom);
@@ -68,10 +71,28 @@ export default function Page() {
     refetchInterval: !live && auto ? 5000 : false,
     placeholderData: (prev) => prev,
   });
-  const all = useMemo(
-    () => (query.data?.text ?? "").replace(/\n$/, "").split("\n"),
-    [query.data],
+  // dmesg and logread roll independently. Their headers change with the line limit.
+  const sections = useMemo(
+    () =>
+      (query.data?.text ?? "")
+        .split(/\n(?=--- system log \()/)
+        .map((part) => part.trimEnd().split("\n")),
+    [query.data?.text],
   );
+  const all = useMemo(
+    () =>
+      sections.flatMap(([header, ...entries], index) => {
+        const last = cleared[index];
+        const start = last ? entries.lastIndexOf(last) + 1 : 0;
+        return start < entries.length ? [header, ...entries.slice(start)] : [];
+      }),
+    [sections, cleared],
+  );
+  const clear = () => {
+    setCleared(sections.map((part) => (part.length > 1 ? part.at(-1) : undefined)));
+    // Other line limits may still have a snapshot from before the clear.
+    queryClient.removeQueries({ queryKey: logsAll, type: "inactive" });
+  };
   const needle = filter.trim().toLowerCase();
   const activeFilter = !!needle || scope !== "all";
   const shown = useMemo(
@@ -172,6 +193,15 @@ export default function Page() {
               title={t("common.action.download")}
             >
               <DownloadIcon />
+            </TerminalButton>
+            <TerminalButton
+              onClick={clear}
+              disabled={!hasText || query.isPlaceholderData}
+              aria-label={t("common.action.clear")}
+              title={t("maintenance.logs.toolbar.clearHint")}
+            >
+              <Trash2Icon />
+              {t("common.action.clear")}
             </TerminalButton>
           </>
         }

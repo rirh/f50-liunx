@@ -88,6 +88,7 @@ export default {
       kernel: "仅内核日志",
     },
     toolbar: {
+      clearHint: "清空当前显示，保留设备上的日志",
       scopeAria: "日志视图",
       filterPlaceholder: "筛选（不区分大小写）",
       filterAria: "筛选日志",
