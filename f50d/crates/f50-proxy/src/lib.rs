@@ -138,6 +138,7 @@ impl Proxy {
                 retry_at: None,
             }),
             ops: tokio::sync::Mutex::new(()),
+            refresh: tokio::sync::Mutex::new(()),
             probes: probes::Probes::default(),
             socks_sent: tokio::sync::Mutex::new(None),
         });

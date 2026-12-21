@@ -49,7 +49,7 @@ fn host(url: &str) -> String {
 }
 
 impl Proxy {
-    async fn fetch(&self, url: &str) -> Result<Fetched> {
+    pub(crate) async fn fetch(&self, url: &str) -> Result<Fetched> {
         let data = self
             .inner
             .engine
@@ -96,6 +96,7 @@ impl Proxy {
 
     /// Fetches and takes in one subscription; `Ok(false)` when it changed or went meanwhile.
     pub(crate) async fn refresh_one(&self, id: &str, url: &str) -> Result<bool> {
+        let _refresh = self.inner.refresh.lock().await;
         let r = self.fetch(url).await;
         let took = self.take_in(id, url, &r).await?;
         r.map(|_| took)

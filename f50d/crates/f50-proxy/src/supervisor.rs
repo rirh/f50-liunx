@@ -28,7 +28,7 @@ use crate::Proxy;
 use crate::client::is_unreachable;
 use crate::nodes::{self, Candidate};
 use crate::probes::PROBE_CONCURRENCY;
-use crate::profile::{Profile, Routing};
+use crate::profile::{DEFAULT_RULE_SETS, Node, Profile, Routing, Subscription};
 use crate::request;
 use crate::service::{Phase, SHORT};
 
@@ -37,6 +37,7 @@ const UNREACHABLE_TICKS: u32 = 3;
 /// Minimum time between service recovery attempts.
 const SERVICE_START_EVERY: Duration = Duration::from_secs(300);
 const REFRESH_RETRY_SECS: u64 = 1800;
+const AUTH_REFRESH_RETRY_SECS: u64 = 300;
 const FAILOVER_PROBE_WAIT: Duration = Duration::from_secs(25);
 const FAILOVER_AFTER_SWITCH: Duration = Duration::from_secs(60);
 const FAILOVER_AFTER_NONE: Duration = Duration::from_secs(120);
@@ -48,6 +49,8 @@ struct Watch {
     service_started: Option<Instant>,
     /// The last refresh attempt of each subscription (Unix seconds).
     refresh_tried: HashMap<String, u64>,
+    /// A partial recovery must never postpone the next complete refresh.
+    auth_tried: HashMap<String, Instant>,
     failover_after: Instant,
     failover: JoinSet<Option<Instant>>,
 }
@@ -60,6 +63,7 @@ pub(crate) async fn run(proxy: Proxy, shutdown: CancellationToken) {
         timeouts: 0,
         service_started: None,
         refresh_tried: HashMap::new(),
+        auth_tried: HashMap::new(),
         failover_after: Instant::now(),
         failover: JoinSet::new(),
     };
@@ -75,7 +79,9 @@ pub(crate) async fn run(proxy: Proxy, shutdown: CancellationToken) {
             {
                 tracing::debug!(error = %e, "local SOCKS5 ports not synced");
             }
-            refresh_due(&proxy, &mut w).await;
+            if w.failover.is_empty() {
+                refresh_due(&proxy, &mut w).await;
+            }
         };
         tokio::select! {
             () = shutdown.cancelled() => return,
@@ -136,7 +142,6 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
         if running && started && phase == Phase::Running {
             match inner.refresh_uplink().await {
                 Ok(true) => {
-                    drop(ops);
                     if profile.settings.fail_closed {
                         if fail_closed_down(&profile, &status) {
                             if !blocked {
@@ -154,7 +159,30 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
                     if blocked && let Err(e) = inner.restore_tproxy(&profile).await {
                         tracing::warn!(error = %e, "could not restore tproxy interception");
                     }
-                    if w.failover.is_empty() && Instant::now() >= w.failover_after && node_down(&status) {
+                    if !w.failover.is_empty() || !node_down(&status) {
+                        return;
+                    }
+                    // Use the same slot for recovery and failover. An already due full refresh
+                    // runs at the end of this tick instead of racing a second fetch.
+                    let now = unix_now();
+                    if let Some((sub, node)) = recovery_source(&profile, &status)
+                        && now >= 1_000_000_000
+                    {
+                        let hours = u64::from(profile.settings.subscription_refresh_hours);
+                        let elapsed = now.saturating_sub(w.refresh_tried.get(&sub.id).copied().unwrap_or(0));
+                        if full_refresh_due(sub, hours, now, elapsed) {
+                            return;
+                        }
+                        if elapsed >= AUTH_REFRESH_RETRY_SECS
+                            && w.auth_tried.get(&sub.id).is_none_or(|t| t.elapsed().as_secs() >= AUTH_REFRESH_RETRY_SECS)
+                        {
+                            w.auth_tried.insert(sub.id.clone(), Instant::now());
+                            let (proxy, sub, node) = (proxy.clone(), sub.clone(), node.clone());
+                            w.failover.spawn(async move { recover_reality(&proxy, sub, node, status).await });
+                            return;
+                        }
+                    }
+                    if profile.settings.auto_failover && Instant::now() >= w.failover_after {
                         let proxy = proxy.clone();
                         w.failover.spawn(async move { failover(&proxy, &status).await });
                     }
@@ -193,6 +221,10 @@ async fn recover_service(proxy: &Proxy, w: &mut Watch, action: Action) {
     services.run_logged(name, action).await;
 }
 
+fn full_refresh_due(sub: &Subscription, hours: u64, now: u64, elapsed: u64) -> bool {
+    now.saturating_sub(sub.updated_at.unwrap_or(0)) >= hours * 3600 && elapsed >= REFRESH_RETRY_SECS
+}
+
 async fn refresh_due(proxy: &Proxy, w: &mut Watch) {
     let now = unix_now();
     let due: Vec<(String, String)> = {
@@ -206,8 +238,10 @@ async fn refresh_due(proxy: &Proxy, w: &mut Watch) {
             .subscriptions
             .iter()
             .filter(|s| !s.url.is_empty())
-            .filter(|s| now.saturating_sub(s.updated_at.unwrap_or(0)) >= hours * 3600)
-            .filter(|s| now.saturating_sub(w.refresh_tried.get(&s.id).copied().unwrap_or(0)) >= REFRESH_RETRY_SECS)
+            .filter(|s| {
+                let elapsed = now.saturating_sub(w.refresh_tried.get(&s.id).copied().unwrap_or(0));
+                full_refresh_due(s, hours, now, elapsed)
+            })
             .map(|s| (s.id.clone(), s.url.clone()))
             .collect()
     };
@@ -270,6 +304,123 @@ fn node_down(status: &Value) -> bool {
         && health["node_ok"] == Value::Bool(false)
 }
 
+/// Identity failures may be caused by a stale listener address. Only One Node's own
+/// subscription API can supply a replacement, never a local node or another provider.
+fn recovery_source<'a>(p: &'a Profile, status: &Value) -> Option<(&'a Subscription, &'a Node)> {
+    if !p.enabled
+        || p.routing == Routing::Direct
+        || p.settings.fail_closed
+        || p.settings.subscription_refresh_hours == 0
+        || !node_down(status)
+        || status["health"]["reality_auth_failed"] != Value::Bool(true)
+        || status["run_id"].as_str()?.is_empty()
+    {
+        return None;
+    }
+    let selected = request::selected(p).ok()?;
+    if selected.via.is_some()
+        || status["node"].as_str() != Some(selected.name.as_str())
+        || status["kind"].as_str() != Some(selected.kind.as_str())
+        || !reality(selected)
+    {
+        return None;
+    }
+    let sub = p.subscriptions.iter().find(|s| s.nodes.iter().any(|n| n.id == selected.id))?;
+    let api = DEFAULT_RULE_SETS.strip_suffix("rules/")?;
+    let token = sub.url.strip_prefix(api)?.strip_prefix("sub/")?.split(['?', '#']).next()?;
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
+        return None;
+    }
+    Some((sub, selected))
+}
+
+fn reality(node: &Node) -> bool {
+    matches!(node.protocol.as_str(), "onlink" | "vless")
+        && node
+            .link
+            .split('#')
+            .next()
+            .and_then(|s| s.split_once('?'))
+            .is_some_and(|(_, query)| query.split('&').any(|item| item == "security=reality"))
+}
+
+/// Repair existing links in place. A missing or ambiguous name must not pick another
+/// node, reorder IDs, break a configured chain or discard a local SOCKS listener.
+async fn recover_reality(proxy: &Proxy, original: Subscription, selected: Node, status: Value) -> Option<Instant> {
+    let inner = &proxy.inner;
+    let _refresh = inner.refresh.try_lock().ok()?;
+    let unchanged = |snapshot: &Value| {
+        let st = inner.lock();
+        st.phase == Phase::Running
+            && st.started
+            && !st.blocked
+            && snapshot["run_id"] == status["run_id"]
+            && recovery_source(&st.profile, snapshot) == Some((&original, &selected))
+    };
+    if !unchanged(&status) {
+        return None;
+    }
+    let Ok(fetched) = proxy.fetch(&original.url).await else {
+        tracing::warn!("could not refresh the selected One Node subscription after a REALITY failure");
+        return None;
+    };
+    let mut fresh: HashMap<String, Option<Node>> = HashMap::with_capacity(fetched.nodes.len());
+    for node in fetched.nodes {
+        fresh.entry(node.name.clone()).and_modify(|v| *v = None).or_insert(Some(node));
+    }
+    let replacement = fresh.get(&selected.name)?.as_ref()?;
+    if !replacement.usable()
+        || replacement.protocol != selected.protocol
+        || !reality(replacement)
+        || replacement.link == selected.link
+        || !unchanged(&status)
+    {
+        return None;
+    }
+
+    // Probe the exact replacement before touching flash or the running proxy.
+    let url = inner.lock().profile.settings.probe_url.clone();
+    let body = request::probe_body(&replacement.link, &[], "url", &url);
+    let probe = inner.probes.run(&inner.engine, &body).await.ok()?;
+    if probe["ms"].as_i64().is_none_or(|ms| ms <= 0) {
+        return None;
+    }
+    let ops = inner.ops.lock().await;
+    let latest = inner.engine_status(SHORT).await.ok()?;
+    if !unchanged(&latest) {
+        return None;
+    }
+    let before = inner.fingerprint();
+    let saved = inner
+        .commit(&ops, |p| {
+            let sub = p
+                .subscriptions
+                .iter_mut()
+                .find(|s| s.id == original.id)
+                .ok_or_else(|| f50_core::Error::not_found("subscription"))?;
+            for old in &mut sub.nodes {
+                let Some(Some(mut new)) = fresh.remove(&old.name) else { continue };
+                if old.protocol != new.protocol || !new.usable() || !reality(old) || !reality(&new) {
+                    continue;
+                }
+                new.id = std::mem::take(&mut old.id);
+                new.via = old.via.take();
+                new.local_socks = old.local_socks;
+                *old = new;
+            }
+            Ok(())
+        })
+        .await;
+    if saved.is_err() {
+        tracing::warn!("could not save the refreshed One Node links");
+        return None;
+    }
+    if inner.reapply(&ops, &before).await.is_err() {
+        tracing::warn!("could not restart the proxy with the refreshed One Node links");
+    }
+    Some(Instant::now() + FAILOVER_AFTER_SWITCH)
+}
+
 fn same_node(p: &Profile, candidate: &Candidate) -> bool {
     p.node(&candidate.id).filter(|n| n.usable()).and_then(|n| nodes::candidate(p, n)).as_ref() == Some(candidate)
 }
@@ -316,7 +467,12 @@ async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
         }
     }
     let latest = proxy.inner.engine_status(SHORT).await.ok()?;
-    if !node_down(&latest) || latest["node"] != status["node"] || latest["since"] != status["since"] {
+    if !node_down(&latest)
+        || latest["node"] != status["node"]
+        || latest["since"] != status["since"]
+        || latest["run_id"] != status["run_id"]
+        || latest["health"]["reality_auth_failed"] != status["health"]["reality_auth_failed"]
+    {
         return None;
     }
     let before = proxy.inner.fingerprint();

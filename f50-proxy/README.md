@@ -31,6 +31,31 @@ What the router needs from the core — `mode: "gateway"` (tproxy inbound, SO_MA
 one-node (`internal/nativegateway`, `internal/netmark`, `internal/engine`, …); DESIGN.md §1 lists it. Change the engine
 in the shared client.
 
+## Gateway recovery
+
+Build the proxy with matching One Node app and core revisions. The
+controller changes also require a new `f50d`. Older engines omit
+`health.reality_auth_failed`, so an updated controller still relies on
+the usual refresh schedule with them.
+
+- In compatible DNS mode the proxy checks eligible TLS destinations
+  against protected IPv4 answers through the selected exit. Only a public
+  answer matching the existing proxy policy can replace a stale address.
+  Starting, stopping or restoring interception clears dnsmasq's cache.
+  Each LAN device still maintains its own application and DNS caches.
+- Repeated REALITY authentication failures on the selected node allow
+  `f50d` to fetch its official One Node subscription. The controller
+  checks the replacement before applying it and preserves the selected
+  node, chain references, SOCKS ports and route settings. Attempts are
+  limited to once per subscription every five minutes. This path requires
+  an enabled proxy, a nonzero refresh interval, no front proxy on the
+  selected node and `fail_closed` off. It works independently of the
+  automatic node switch setting.
+- A confirmed QUIC request to UDP 443 on a TCP-only exit can receive
+  a rate-limited ICMP port-unreachable response on its LAN interface.
+  This requires packet information and `CAP_NET_RAW`. Applications
+  decide whether to retry over TCP.
+
 ## On the device
 
 Installed as `/opt/f50/bin/f50-proxy`, run always by procd (`f50d/openwrt/init.d/f50-proxy`, respawn):

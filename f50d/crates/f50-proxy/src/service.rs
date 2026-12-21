@@ -77,6 +77,8 @@ pub(crate) struct Inner {
     pub nft_file: PathBuf,
     pub state: Mutex<State>,
     pub ops: tokio::sync::Mutex<()>,
+    /// Serialize subscription fetches without holding ops while the network is down.
+    pub refresh: tokio::sync::Mutex<()>,
     /// Every delay probe goes through here (a shared cap, identical probes merged).
     pub probes: crate::probes::Probes,
     /// The 本地 SOCKS5 set last sent to the engine (`None`: not yet since f50d started).
@@ -276,11 +278,7 @@ impl Inner {
             st.firewall = true;
             st.blocked = false;
         }
-        // Discard answers cached before interception was ready. SIGHUP leaves DHCP and the listener running.
-        let signal = serde_json::json!({ "name": "dnsmasq", "signal": 1 });
-        if let Err(e) = self.platform.call("service", "signal", &signal).await {
-            tracing::warn!(error = %e, "could not flush the dnsmasq cache after proxy startup");
-        }
+        self.flush_dns_cache().await;
         tracing::info!(node = req["name"].as_str().unwrap_or(""), routing = p.routing.as_str(), "proxy running");
         Ok(Some(current))
     }
@@ -312,15 +310,32 @@ impl Inner {
         }
     }
 
+    /// Drop answers from the previous DNS path. A SIGHUP keeps DHCP and the listener up.
+    async fn flush_dns_cache(&self) {
+        let signal = serde_json::json!({ "name": "dnsmasq", "signal": 1 });
+        if let Err(e) = self.platform.call("service", "signal", &signal).await {
+            tracing::warn!(error = %e, "could not flush dnsmasq after a DNS path change");
+        }
+    }
+
     /// The interception taken down (nft, then the routes); the engine keeps running.
     pub async fn firewall_down(&self) {
         if let Err(e) = firewall::nft(&self.nft_file, &firewall::removal()).await {
             tracing::warn!(error = %e, "the proxy's nft table was not removed");
         }
         firewall::routes_down().await;
-        let mut st = self.lock();
-        st.firewall = false;
-        st.blocked = false;
+        let changed = {
+            let mut st = self.lock();
+            // At boot the firewall flag starts true to clean up a possible leftover table.
+            // An enabled profile gets a single flush when its new interception is ready.
+            let changed = st.firewall && (st.started || st.blocked || !st.profile.enabled);
+            st.firewall = false;
+            st.blocked = false;
+            changed
+        };
+        if changed {
+            self.flush_dns_cache().await;
+        }
     }
 
     /// Installs the kill-switch nft ruleset and removes tproxy routes while keeping `blocked = true`.
@@ -340,9 +355,12 @@ impl Inner {
         firewall::routes_up().await?;
         let spec = self.spec(p).await;
         firewall::nft(&self.nft_file, &firewall::ruleset(&spec)).await?;
-        let mut st = self.lock();
-        st.firewall = true;
-        st.blocked = false;
+        {
+            let mut st = self.lock();
+            st.firewall = true;
+            st.blocked = false;
+        }
+        self.flush_dns_cache().await;
         Ok(())
     }
 
