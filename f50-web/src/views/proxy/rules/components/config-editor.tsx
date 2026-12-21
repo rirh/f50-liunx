@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ClipboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { PendingButton } from "@/components/f50/pending-button";
-import { AnimatedSegmentedTabs } from "@/components/ui/animated-segmented-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
-import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/format";
 import {
   AppWindowIcon,
@@ -17,73 +21,25 @@ import {
   FlaskConicalIcon,
   LayersIcon,
   ListChecksIcon,
-  SparklesIcon,
   XIcon,
 } from "lucide-react";
 import { AppsPresetDialog } from "./apps-preset-dialog";
-import { CodeEditor, type CodeError } from "./code-editor";
 import { CustomRules } from "./custom-rules";
 import { GroupsDialog } from "./groups-dialog";
+import { ImportConfigDialog } from "./import-config-dialog";
 import { ReplacePolicyDialog } from "./replace-policy-dialog";
-import { ShadowrocketImportDialog } from "./shadowrocket-import-dialog";
 import { TestRuleDialog } from "./test-rule-dialog";
-import { checkRules, fetchConfig } from "../../api";
+import { checkRules } from "../../api";
 import { duplicateConfigName } from "../../lib/configs";
 import { allNodes } from "../../lib/format";
-import {
-  compactJson,
-  docForSave,
-  formatDoc,
-  parseDoc,
-  renameOutbound,
-  type RouteDoc,
-  sameDoc,
-} from "../../lib/route-doc";
-import type { RuleJSON } from "../../lib/rules-text";
-import {
-  convertRemoteConfigText,
-  extractPolicies,
-  looksLikeShadowrocket,
-} from "../../lib/shadowrocket";
+import { renameOutbound, type RouteDoc } from "../../lib/route-doc";
+import { extractPolicies } from "../../lib/shadowrocket";
 import { useSaveConfig, useSetProxy } from "../../queries";
 import type { Config, Profile, RulesInfo } from "../../types";
 import { checkSummary } from "../check";
+import { loadRuleSource, URL_RE } from "../import-source";
 import { effectiveRules, readAppPackStates } from "../rule-row";
-import { FORMATS, PARSERS, useRulesText } from "../use-rules-text";
-
-const VIEW_KEY = "f50.proxy.rules.viewMode";
-
-type ViewMode = "list" | "text" | "json";
-
-function storedViewMode(): ViewMode {
-  try {
-    const v = localStorage.getItem(VIEW_KEY);
-    return v === "text" || v === "json" ? v : "list";
-  } catch {
-    return "list";
-  }
-}
-
-function jsonErrorLine(text: string): CodeError | null {
-  if (!text.trim()) return null;
-  try {
-    JSON.parse(text);
-    return null;
-  } catch (e) {
-    const msg = (e as Error).message || t("proxy.rules.jsonBad");
-    const lineMatch = /\bline\s+(\d+)/i.exec(msg);
-    if (lineMatch) {
-      return { line: Math.max(1, Number(lineMatch[1])), message: msg };
-    }
-    const posMatch = /\bposition\s+(\d+)/i.exec(msg);
-    if (posMatch) {
-      const offset = Math.min(Number(posMatch[1]), text.length);
-      const line = text.slice(0, offset).split("\n").length;
-      return { line, message: msg };
-    }
-    return { line: 1, message: msg };
-  }
-}
+import { useRulesText } from "../use-rules-text";
 
 export function ConfigEditor({
   profile,
@@ -101,85 +57,29 @@ export function ConfigEditor({
   const save = useSaveConfig();
   const set = useSetProxy();
 
-  const [draft, setDraft] = useState(config.text);
-
-  const initialParsed = parseDoc(config.text);
-  const [viewMode, setViewMode] = useState<ViewMode>(
-    initialParsed.ok ? storedViewMode() : "json",
-  );
-  const [checking, setChecking] = useState(false);
+  const editor = useRulesText(config.text);
+  const { draft, parsed, setDoc, markSaved } = editor;
+  const doc: RouteDoc = parsed.ok ? parsed.doc : {};
   const [converting, setConverting] = useState(false);
-  const [checked, setChecked] = useState<RulesInfo | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkResult, setCheckResult] = useState<{
+    draft: string;
+    info: RulesInfo;
+  } | null>(null);
+  const checked = checkResult?.draft === draft ? checkResult.info : null;
   const [warnOpen, setWarnOpen] = useState(false);
 
   const [appsOpen, setAppsOpen] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importInput, setImportInput] = useState<{
+    text: string;
+    whole: boolean;
+  } | null>(null);
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [testOpen, setTestOpen] = useState(false);
 
-  const parsed = parseDoc(draft);
-  const doc: RouteDoc = useMemo(
-    () => (parsed.ok ? parsed.doc : {}),
-    [parsed],
-  );
-  const setDoc = useCallback(
-    (next: RouteDoc) => {
-      if (readOnly) return;
-      setDraft(formatDoc(next));
-      setChecked(null);
-    },
-    [readOnly],
-  );
-
   const unifiedRules = useMemo(() => effectiveRules(doc), [doc]);
-  const setUnifiedRules = useCallback(
-    (nextRules: unknown[]) => {
-      setDoc({ ...doc, rules: nextRules, apps: undefined });
-    },
-    [doc, setDoc],
-  );
-
-  const rules = useRulesText(unifiedRules, doc.final ?? "proxy", (r, f) =>
-    setDoc({
-      ...doc,
-      rules: r,
-      apps: undefined,
-      ...(f !== undefined ? { final: f } : {}),
-    }),
-  );
-
-  const jsonErr = useMemo(() => jsonErrorLine(draft), [draft]);
-
-  const activeView: ViewMode = parsed.ok ? viewMode : "json";
-
-  useEffect(() => {
-    if (activeView === "text" && rules.mode !== "text" && !rules.error) {
-      rules.setMode("text");
-    }
-  }, [activeView, rules]);
-
-  const switchView = (next: ViewMode) => {
-    if (activeView === "text" && rules.error) {
-      toast.error(rules.error);
-      return;
-    }
-    if (activeView === "json" && !parsed.ok) {
-      toast.error(parsed.reason);
-      return;
-    }
-    if (next === "text" && rules.mode !== "text") {
-      if (!rules.setMode("text")) return;
-    }
-    try {
-      localStorage.setItem(VIEW_KEY, next);
-    } catch {
-      // ignore storage failure
-    }
-    setViewMode(next);
-  };
-
-  const dirty = !readOnly && !sameDoc(draft, config.text);
+  const dirty = !readOnly && editor.dirty;
   const inUse = config.id === profile.active_config;
 
   useEffect(() => {
@@ -202,8 +102,7 @@ export function ConfigEditor({
       ).length
     : 0;
 
-  const invalid = parsed.ok && Boolean(rules.error);
-  const canSave = dirty && !invalid;
+  const canSave = dirty && parsed.ok && !save.isPending && !importInput && !converting;
 
   const onSave = useCallback(() => {
     if (!canSave) return;
@@ -212,12 +111,13 @@ export function ConfigEditor({
       {
         id: config.id,
         name: config.name,
-        text: docForSave(draft),
+        text: draft,
         ...(savedUrl ? { url: savedUrl } : {}),
       },
       {
         onSuccess: (c) => {
-          setDraft(c.text);
+          markSaved(draft);
+          setCheckResult(null);
           const warnings = c.info?.warnings ?? [];
           if (warnings.length) {
             setWarnOpen(true);
@@ -234,7 +134,7 @@ export function ConfigEditor({
         },
       },
     );
-  }, [canSave, config.id, config.name, config.url, draft, inUse, profile.routing, save]);
+  }, [canSave, config, draft, markSaved, inUse, profile.routing, save]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -250,7 +150,7 @@ export function ConfigEditor({
   const duplicate = () => {
     const dupName = duplicateConfigName(config.name, profile.configs);
     save.mutate(
-      { name: dupName, text: docForSave(draft) },
+      { name: dupName, text: draft },
       {
         onSuccess: (c) => {
           toast.success(t("proxy.rules.duplicated", { name: c.name }));
@@ -263,8 +163,8 @@ export function ConfigEditor({
   const check = async () => {
     setChecking(true);
     try {
-      const res = await checkRules(docForSave(draft));
-      setChecked(res);
+      const res = await checkRules(draft);
+      setCheckResult({ draft, info: res });
       if (res.warnings?.length) setWarnOpen(true);
     } catch (e) {
       toast.error(t("proxy.rules.checkFailed"), {
@@ -275,26 +175,51 @@ export function ConfigEditor({
     }
   };
 
-  const convertDraftSr = async () => {
-    if (readOnly) return;
+  const removeGroup = (i: number) => {
+    const gone = groups[i].name;
+    setDoc({
+      ...renameOutbound(doc, gone, "proxy"),
+      groups: groups.filter((_, j) => j !== i),
+    });
+  };
+
+  const renameGroup = (i: number, from: string, to: string) => {
+    setDoc({
+      ...renameOutbound(doc, from, to),
+      groups: groups.map((g, j) => (j === i ? { ...g, name: to } : g)),
+    });
+  };
+
+  const pasteRules = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const input = event.clipboardData.getData("text");
+    const raw = input.trim();
+    if (!raw) return;
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    const whole =
+      !draft.trim() || (selectionStart === 0 && selectionEnd === draft.length);
+    // Keep ordinary YAML fragments and field values in the textarea.
+    if (!whole) {
+      if (parsed.ok && /^(?:\{\s*"|\[\s*\{|\[Rule\]|[A-Z-]+,)/i.test(raw)) {
+        event.preventDefault();
+        setImportInput({ text: input, whole: false });
+      }
+      return;
+    }
+    event.preventDefault();
+    if (URL_RE.test(raw)) {
+      setImportInput({ text: raw, whole: true });
+      return;
+    }
     setConverting(true);
     try {
-      const converted = await convertRemoteConfigText(
-        draft,
-        async (u) => (await fetchConfig(u)).text,
-      );
-      setDraft(converted.text);
-      setChecked(null);
-      setViewMode("list");
-      if (converted.converted) {
-        toast.success(
-          t("proxy.rules.shadowrocketConverted", {
-            count: converted.converted.count,
-          }),
-        );
-      }
+      const source = await loadRuleSource(input);
+      editor.setDraft(source.yaml);
+      if (source.warnings.length)
+        toast.warning(t("proxy.rules.importDialog.applied"), {
+          description: source.warnings.join(t("proxy.listSep")),
+        });
     } catch (e) {
-      toast.error(t("proxy.rules.fetchFailed"), {
+      toast.error(t("proxy.rules.importDialog.failed"), {
         description: errorMessage(e),
       });
     } finally {
@@ -302,67 +227,16 @@ export function ConfigEditor({
     }
   };
 
-  const formatJson = () => {
-    try {
-      setDraft(`${compactJson(JSON.parse(draft))}\n`);
-    } catch {
-      toast.error(t("proxy.rules.jsonBad"));
-    }
-  };
-
-  const removeGroup = (i: number) => {
-    const gone = groups[i].name;
-    const nextRules = unifiedRules.map((r) =>
-      r &&
-      typeof r === "object" &&
-      (r as { outbound?: unknown }).outbound === gone
-        ? { ...(r as Record<string, unknown>), outbound: "proxy" }
-        : r,
-    );
-    setDoc({
-      ...doc,
-      groups: groups.filter((_, j) => j !== i),
-      rules: nextRules,
-      apps: undefined,
-      final: doc.final === gone ? "proxy" : doc.final,
-    });
-  };
-
-  const renameGroup = (i: number, from: string, to: string) => {
-    const next = renameOutbound(
-      { ...doc, rules: unifiedRules, apps: undefined },
-      from,
-      to,
-    );
-    setDoc({
-      ...next,
-      groups: groups.map((g, j) => (j === i ? { ...g, name: to } : g)),
-    });
-  };
-
-  const importShadowrocket = (
-    imported: RuleJSON[],
-    importMode: "append" | "replace",
-  ) => {
-    if (activeView === "list") {
-      setUnifiedRules(
-        importMode === "append" ? [...unifiedRules, ...imported] : imported,
-      );
-      return;
-    }
-    const existing = PARSERS.text(rules.text);
-    const list = typeof existing === "string" ? [] : existing;
-    const next = importMode === "append" ? [...list, ...imported] : imported;
-    rules.setText(FORMATS.text(next, doc.final ?? "proxy"));
-  };
-
   const info = checked ?? (dirty ? null : config.info);
   const warnings = info?.warnings ?? [];
-  const srDetected = !parsed.ok && looksLikeShadowrocket(draft);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Compact Qt-style Rule Toolbar */}
+      {converting && (
+        <div role="status" className="px-3 py-1 text-xs text-muted-foreground">
+          {t("proxy.rules.importDialog.converting")}
+        </div>
+      )}
       <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-3 py-1">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="truncate text-sm font-semibold">{config.name}</span>
@@ -418,7 +292,7 @@ export function ConfigEditor({
           {checked && !warnings.length && (
             <button
               type="button"
-              onClick={() => setChecked(null)}
+              onClick={() => setCheckResult(null)}
               title={checkSummary(draft, checked, readOnly)}
               className="inline-flex h-5 items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 text-[11px] text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
             >
@@ -429,95 +303,70 @@ export function ConfigEditor({
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
-          {parsed.ok && (
-            <>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => setAppsOpen(true)}
-              >
-                <AppWindowIcon data-icon="inline-start" />
-                {t("proxy.rules.sections.apps")}
-                {activeAppsCount > 0 && (
-                  <span className="ml-0.5 text-muted-foreground tabular-nums">
-                    ({activeAppsCount})
-                  </span>
-                )}
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => setGroupsOpen(true)}
-              >
-                <LayersIcon data-icon="inline-start" />
-                {t("proxy.rules.sections.groupsShort")}
-                {groups.length > 0 && (
-                  <span className="ml-0.5 text-muted-foreground tabular-nums">
-                    ({groups.length})
-                  </span>
-                )}
-              </Button>
-              {!readOnly && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  onClick={() => setImportOpen(true)}
-                >
-                  <FileDownIcon data-icon="inline-start" />
-                  {t("proxy.rules.custom.importShort")}
-                </Button>
+          <fieldset
+            className="flex min-w-0 flex-wrap items-center gap-1"
+            disabled={!parsed.ok || converting}
+          >
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => setAppsOpen(true)}
+            >
+              <AppWindowIcon data-icon="inline-start" />
+              {t("proxy.rules.sections.apps")}
+              {activeAppsCount > 0 && (
+                <span className="ml-0.5 text-muted-foreground tabular-nums">
+                  ({activeAppsCount})
+                </span>
               )}
-              {!readOnly && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={missingCount > 0 ? "destructive" : "outline"}
-                  onClick={() => setReplaceOpen(true)}
-                >
-                  <ArrowRightLeftIcon data-icon="inline-start" />
-                  {t("proxy.rules.sections.replacePolicy")}
-                  {missingCount > 0 && ` (${missingCount})`}
-                </Button>
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => setGroupsOpen(true)}
+            >
+              <LayersIcon data-icon="inline-start" />
+              {t("proxy.rules.sections.groupsShort")}
+              {groups.length > 0 && (
+                <span className="ml-0.5 text-muted-foreground tabular-nums">
+                  ({groups.length})
+                </span>
               )}
+            </Button>
+            {!readOnly && (
               <Button
                 type="button"
                 size="xs"
                 variant="outline"
-                onClick={() => setTestOpen(true)}
+                onClick={() => setImportInput({ text: "", whole: false })}
               >
-                <FlaskConicalIcon data-icon="inline-start" />
-                {t("proxy.rules.custom.testShort")}
+                <FileDownIcon data-icon="inline-start" />
+                {t("proxy.rules.custom.importShort")}
               </Button>
-              <PendingButton
+            )}
+            {!readOnly && (
+              <Button
                 type="button"
                 size="xs"
-                variant="outline"
-                pending={checking}
-                disabled={!draft.trim()}
-                onClick={() => void check()}
+                variant={missingCount > 0 ? "destructive" : "outline"}
+                onClick={() => setReplaceOpen(true)}
               >
-                <ListChecksIcon data-icon="inline-start" />
-                {t("proxy.rules.check.run")}
-              </PendingButton>
-              <AnimatedSegmentedTabs
-                label={t("proxy.rules.custom.mode")}
-                value={activeView}
-                onValueChange={switchView}
-                options={[
-                  { value: "list", label: t("proxy.rules.custom.list") },
-                  { value: "text", label: t("proxy.rules.custom.text") },
-                  { value: "json", label: "JSON" },
-                ]}
-                listClassName="h-7 p-0.5"
-                triggerClassName="px-2 text-xs"
-              />
-            </>
-          )}
-
-          {!parsed.ok && (
+                <ArrowRightLeftIcon data-icon="inline-start" />
+                {t("proxy.rules.sections.replacePolicy")}
+                {missingCount > 0 && ` (${missingCount})`}
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => setTestOpen(true)}
+            >
+              <FlaskConicalIcon data-icon="inline-start" />
+              {t("proxy.rules.custom.testShort")}
+            </Button>
             <PendingButton
               type="button"
               size="xs"
@@ -529,12 +378,13 @@ export function ConfigEditor({
               <ListChecksIcon data-icon="inline-start" />
               {t("proxy.rules.check.run")}
             </PendingButton>
-          )}
+          </fieldset>
 
           {readOnly ? (
             <PendingButton
               size="xs"
               pending={save.isPending}
+              disabled={!parsed.ok}
               onClick={duplicate}
             >
               <CopyIcon data-icon="inline-start" />
@@ -572,110 +422,12 @@ export function ConfigEditor({
         </div>
       )}
 
-      {/* Raw JSON Parse Warning */}
-      {!parsed.ok && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/5 px-3 py-1.5 text-xs text-destructive">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <CircleAlertIcon className="size-3.5 shrink-0" />
-            <span className="truncate">
-              {t("proxy.rules.rawOnly")}: {parsed.reason}
-            </span>
-          </div>
-          {srDetected && !readOnly && (
-            <PendingButton
-              size="xs"
-              pending={converting}
-              onClick={() => void convertDraftSr()}
-            >
-              <SparklesIcon data-icon="inline-start" />
-              {t("proxy.rules.sections.srConvert")}
-            </PendingButton>
-          )}
-        </div>
-      )}
-
-      {/* Unified Editor Workspace */}
-      {activeView === "json" ? (
-        <CodeEditor
-          language="json"
-          ariaLabel={t("proxy.rules.json")}
-          value={draft}
-          readOnly={readOnly}
-          onChange={(next) => {
-            setDraft(next);
-            setChecked(null);
-          }}
-          errors={jsonErr ? [jsonErr] : []}
-          statusMeta={
-            parsed.ok
-              ? t("proxy.rules.custom.totalCount", {
-                  count: unifiedRules.length,
-                })
-              : undefined
-          }
-          toolbar={
-            <>
-              <span className="font-mono text-muted-foreground">
-                {t("proxy.rules.json")}
-              </span>
-              <div className="ml-auto flex items-center gap-1">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  onClick={async () => {
-                    try {
-                      await copyText(draft);
-                      toast.success(t("proxy.rules.editor.copied"));
-                    } catch (e) {
-                      toast.error(errorMessage(e));
-                    }
-                  }}
-                >
-                  <CopyIcon data-icon="inline-start" />
-                  {t("proxy.rules.editor.copy")}
-                </Button>
-                {!readOnly && (
-                  <>
-                    <Button size="xs" variant="ghost" onClick={formatJson}>
-                      {t("proxy.rules.format")}
-                    </Button>
-                    {draft !== config.text && (
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => {
-                          setDraft(config.text);
-                          setChecked(null);
-                        }}
-                      >
-                        {t("common.action.reset")}
-                      </Button>
-                    )}
-                  </>
-                )}
-              </div>
-            </>
-          }
-        />
-      ) : (
-        <CustomRules
-          viewMode={activeView}
-          rawRules={unifiedRules}
-          onChangeRules={setUnifiedRules}
-          rules={rules}
-          finalOutbound={doc.final ?? "proxy"}
-          onChangeFinal={(final) => !readOnly && setDoc({ ...doc, final })}
-          groups={groupNames}
-          groupsList={groups}
-          nodes={nodeNames}
-          readOnly={readOnly}
-          onOpenApps={() => setAppsOpen(true)}
-          onOpenGroups={() => setGroupsOpen(true)}
-          onOpenImport={() => setImportOpen(true)}
-          onSwitchText={() => switchView("text")}
-        />
-      )}
+      <CustomRules
+        editor={editor}
+        count={unifiedRules.length}
+        readOnly={readOnly || converting}
+        onPaste={pasteRules}
+      />
 
       {/* Modals Acting on the Single Rule List */}
       <AppsPresetDialog
@@ -685,7 +437,7 @@ export function ConfigEditor({
         groups={groupNames}
         nodes={nodeNames}
         readOnly={readOnly}
-        onApply={setUnifiedRules}
+        onApply={(rules) => setDoc({ ...doc, rules, apps: undefined })}
       />
 
       <GroupsDialog
@@ -699,12 +451,16 @@ export function ConfigEditor({
         onRemove={removeGroup}
       />
 
-      <ShadowrocketImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
+      <ImportConfigDialog
+        open={importInput !== null}
+        initialInput={importInput?.text ?? ""}
+        whole={importInput?.whole ?? false}
+        onOpenChange={(open) => !open && setImportInput(null)}
         groups={groupNames}
         nodes={nodeNames}
-        onImport={importShadowrocket}
+        current={doc}
+        draft={draft}
+        onImport={editor.setDraft}
       />
 
       <ReplacePolicyDialog
@@ -713,20 +469,16 @@ export function ConfigEditor({
         doc={doc}
         groups={groupNames}
         nodes={nodeNames}
-        onApply={(nextDoc) =>
-          setDoc({
-            ...nextDoc,
-            rules: effectiveRules(nextDoc),
-            apps: undefined,
-          })
-        }
+        onApply={setDoc}
       />
 
-      <TestRuleDialog
-        open={testOpen}
-        onOpenChange={setTestOpen}
-        doc={doc}
-      />
+      {testOpen && (
+        <TestRuleDialog
+          onOpenChange={setTestOpen}
+          configId={config.id}
+          text={draft}
+        />
+      )}
     </div>
   );
 }

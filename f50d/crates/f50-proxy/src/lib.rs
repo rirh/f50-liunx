@@ -26,6 +26,7 @@ mod ops;
 mod probes;
 mod profile;
 mod request;
+mod rules;
 mod service;
 mod socks;
 mod status;

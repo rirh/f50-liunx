@@ -1,7 +1,7 @@
 //! The profile: everything the proxy remembers (`<state>/proxy/profile.json`, 0600: the links are credentials).
 //!
 //! The shape is the contract's (`f50-proxy/DESIGN.md` §2 "Profile") and is what `f50.proxy profile` returns whole.
-//! The built-in config (`default`, one-node's `pc/src-tauri/src/configs.rs`) is `configs[0]` in memory and in every
+//! The built-in config (`default`, One Node's `app/client/internal/rules/builtin/data/default.yaml`) is `configs[0]` in memory and in every
 //! reply, and is never written: a new f50d brings its new text. A profile that cannot be read is kept aside
 //! (`profile.json.bad`) rather than overwritten by the defaults at the next save.
 
@@ -14,17 +14,9 @@ use serde_json::Value;
 
 pub(crate) const BUILTIN_ID: &str = "default";
 pub(crate) const BUILTIN_NAME: &str = "默认规则";
-/// one-node's 默认规则: the AI services through the node; the engine's own tail sends LAN and mainland sites
-/// direct, other foreign sites through the node, and the rest to `final`.
-pub(crate) const BUILTIN_TEXT: &str = r#"{
-  "rules": [
-    {"rule_set": ["geosite-anthropic"], "outbound": "proxy"},
-    {"rule_set": ["geosite-openai"], "outbound": "proxy"},
-    {"rule_set": ["geosite-google-gemini"], "outbound": "proxy"}
-  ],
-  "final": "proxy"
-}
-"#;
+pub(crate) const MAX_RULE_CHARS: usize = 256_000;
+/// The same ordered, rules-only YAML as One Node's client default.
+pub(crate) const BUILTIN_TEXT: &str = include_str!("default.yaml");
 
 /// Plain HTTP: with the warm-up request of every delay test (f50-proxy `probe.HTTPDelay`) the timed request is one
 /// round trip either way, and this matches what Shadowrocket-style clients show.
@@ -127,7 +119,7 @@ pub(crate) struct Subscription {
     pub nodes: Vec<Node>,
 }
 
-/// A rule config (配置): the route document (`{groups, apps, rules, rule_set, final}`) as typed.
+/// A rule config (配置): the One Node YAML document used for editing, checks and routing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct Config {
@@ -137,8 +129,15 @@ pub(crate) struct Config {
     pub url: Option<String>,
     pub updated_at: Option<u64>,
     pub builtin: bool,
+    /// Profiles saved before the YAML importer have no flag. Clear it atomically with the converted text.
+    #[serde(default = "legacy_document")]
+    pub pending_import: bool,
     /// The engine's last `/v1/rules/check` of `text`: `{final, groups, source, rules, warnings}`.
     pub info: Option<Value>,
+}
+
+fn legacy_document() -> bool {
+    true
 }
 
 impl Config {
@@ -150,6 +149,7 @@ impl Config {
             url: None,
             updated_at: None,
             builtin: true,
+            pending_import: false,
             info: None,
         }
     }
@@ -160,6 +160,8 @@ impl Config {
 pub(crate) struct Settings {
     /// The router's own traffic goes through the proxy too.
     pub intercept_router: bool,
+    /// Opt-in QUIC suppression for YouTube on OnLink exits.
+    pub youtube_tcp: bool,
     pub bypass_macs: Vec<String>,
     pub probe_url: String,
     /// 0: never.
@@ -178,6 +180,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             intercept_router: true,
+            youtube_tcp: false,
             bypass_macs: Vec::new(),
             probe_url: DEFAULT_PROBE_URL.into(),
             subscription_refresh_hours: 12,
@@ -278,6 +281,20 @@ impl Profile {
     pub fn active(&self) -> &Config {
         // normalise keeps the active id pointing at a config; the built-in one is always there
         self.config(&self.active_config).or(self.configs.first()).unwrap_or_else(|| builtin_ref())
+    }
+
+    /// The engine can preview some policies that it explicitly refuses to run on a gateway.
+    pub fn ensure_live_rules(&self) -> Result<()> {
+        if self.enabled && self.routing == Routing::Rule {
+            let c = self.active();
+            if c.pending_import {
+                return Err(Error::failed("the active config still needs YAML conversion"));
+            }
+            if c.info.as_ref().is_some_and(|info| info["preview_only"] == Value::Bool(true)) {
+                return Err(Error::failed("this config is for preview only and cannot be used for live routing"));
+            }
+        }
+        Ok(())
     }
 
     /// The first usable node, subscriptions first.

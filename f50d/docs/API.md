@@ -202,15 +202,18 @@ Proxy and split routing through the engine `/opt/f50/bin/f50-proxy` (its own pro
 URLs and pasted text are secret fields. Engine errors come back as `failed` with the engine's message.
 
 - **status** (read) — The proxy's state, node, traffic counters and groups. Also the live topic `proxy` (2 s).
-  - returns `{enabled, state ("off"|"starting"|"running"|"error"), error|null, routing, config, node: {id, name}|null, since|null, up, down, mem, engine|null, intercept_router, fail_closed, blocked, groups: [GroupStatus], health|null}`; `GroupStatus` `{name, type, selected, nodes: [{name, delay_ms|null, alive}]}` (the engine's while running, else from the active config's last check).
+  - returns `{enabled, state ("off"|"starting"|"running"|"error"), error|null, routing, config, node: {id, name}|null, since|null, up, down, mem, engine|null, intercept_router, fail_closed, blocked, groups: [GroupStatus], health|null, gateway|null}`; `GroupStatus` `{name, type, selected, nodes: [{name, delay_ms|null, alive}]}` (the engine's while running, else from the active config's last check).
+  - `gateway` is null when unavailable. Its `queue_drops`, `budget_drops` and `flow_drops` count UDP packets refused at the per-flow queue, shared byte budget and flow limit in this run. `youtube_tcp` reports the active option and `quic_blocks` counts policy blocks separately.
 - **profile** (write) — The whole profile: subscriptions, nodes, configs and settings.
   - returns `{enabled, routing, selected, subscriptions: [{id, name, url, title, usage, updated_at, error, nodes}], local_nodes, configs (configs[0] the built-in "default"), active_config, group_selections, settings}`.
+  - Each config's `text` holds One Node YAML. The first read attempts to migrate older documents. A config with `pending_import: true` retains its original text for recovery and cannot be used for live rule routing until migration succeeds.
 - **set** (write) — Turns the proxy on or off, or changes its routing, node or config; applies at once.
   - returns what `status` does; a start that fails (engine, routes, nft: each undoes the ones before) is `failed`.
   - fields: `Field::opt("enabled", Rule::Bool), Field::opt("routing", Rule::Enum(Routing::WORDS)), Field::opt("selected", NODE_ID), Field::opt("active_config", CONFIG_ID),`
 - **settings_set** (write) — Changes the proxy's settings; absent fields are kept.
   - returns `Profile.settings`; `bypass_macs` is a comma list (may be empty). A new `log_level` restarts the engine's service (it takes the level on its command line).
-  - fields: `Field::opt("intercept_router", Rule::Bool), Field::opt("bypass_macs", Rule::Word { re: r"[0-9A-Fa-f:, -]{0,1600}", max: 1600 }), Field::opt("probe_url", URL), Field::opt("subscription_refresh_hours", Rule::Int { min: 0, max: 168 }), Field::opt("rule_sets_url", URL), Field::opt("auto_failover", Rule::Bool), Field::opt("fail_closed", Rule::Bool), Field::opt("log_level", Rule::Enum(LOG_LEVELS)),`
+  - `youtube_tcp` defaults to false. Enabling it requires gateway API 1. A change restarts a running proxy. Only identified QUIC on UDP 443 for youtube.com and googlevideo.com (including subdomains) via OnLink is blocked. The player decides whether to retry over TCP.
+  - fields: `Field::opt("intercept_router", Rule::Bool), Field::opt("youtube_tcp", Rule::Bool), Field::opt("bypass_macs", Rule::Word { re: r"[0-9A-Fa-f:, -]{0,1600}", max: 1600 }), Field::opt("probe_url", URL), Field::opt("subscription_refresh_hours", Rule::Int { min: 0, max: 168 }), Field::opt("rule_sets_url", URL), Field::opt("auto_failover", Rule::Bool), Field::opt("fail_closed", Rule::Bool), Field::opt("log_level", Rule::Enum(LOG_LEVELS)),`
 - **subscription_add** (write, job) — Adds a subscription and fetches its nodes as a job. Result `{"id", "nodes": n}`.
   - fields: `Field::secret("url", URL, true), Field::opt("name", NAME)`
 - **subscription_update** (write, job) — Fetches one subscription or all again as a job. Result `{"updated": n, "failed": n}`; a failed one keeps its nodes and gets `error`. The selection and front nodes follow the nodes' names.
@@ -234,15 +237,22 @@ URLs and pasted text are secret fields. Engine errors come back as `failed` with
   - fields: `Field::req("group", NODE_NAME), Field::req("node", NODE_NAME)`
 - **group_test** (write) — Tests the delay of a group's nodes. Returns `[GroupStatus]`; while the proxy is off a group of more than 4 members is tested as a *job* (`{job}`, its result `[GroupStatus]`). Probes run at most 3 at a time across all callers, identical ones in flight merged.
   - fields: `Field::req("group", NODE_NAME)`
-- **config_save** (write) — Saves a rule config (no id: a new one) once its rules check. Returns the `Config`; `default` cannot be changed (`forbidden`).
-  - fields: `Field::opt("id", CONFIG_ID), Field::req("name", NAME), Field::req("text", Rule::Body { max_chars: 256_000 }), Field::opt("url", Rule::Word { re: r"|https?://[!-~]{1,2040}", max: 2048 }),`
+- **config_save** (write) — Checks and saves One Node YAML. Omit `id` to create a configuration. When editing, omitting `url` preserves its update link and an empty string removes it. Returns the `Config`. The built-in `default` cannot be changed (`forbidden`).
+  - fields: `Field::opt("id", CONFIG_ID), Field::req("name", NAME), Field::secret("text", Rule::Body { max_chars: 256_000 }, true), Field::secret("url", Rule::Word { re: r"|https?://[!-~]{1,2040}", max: 2048 }, false)`
 - **config_delete** (write) — Deletes a rule config; the active one falls back to the default. Returns the profile.
   - fields: `Field::req("id", CONFIG_ID)`
-- **config_fetch** (write) — Downloads a rule config's text from its link. Returns `{"text"}`.
-  - fields: `Field::req("url", URL)`
-- **rules_check** (write) — Checks a route document: counts, groups and warnings, or the first error. Returns `{final, groups, source, rules, warnings}`.
-  - fields: `Field::req("text", Rule::Body { max_chars: 256_000 })`
+- **config_import** (write) — Converts sing-box JSON, Shadowrocket rules or One Node YAML to editable One Node YAML. Supply exactly one of `text` or `url`. Optional `default_outbound` sets the target for rules without a policy. Returns `{text}` without saving.
+  - fields: `Field::secret("text", Rule::Body { max_chars: 256_000 }, false), Field::secret("url", URL, false), Field::opt("default_outbound", NODE_NAME)`
+- **config_fetch** (write) — Imports rules from `url` and returns `{text}` in One Node YAML, like `config_import` with a URL.
+  - fields: `Field::secret("url", URL, true)`
+- **rules_check** (write) — Checks One Node YAML and returns `{final, groups, source, rules, warnings}` or the first error.
+  - fields: `Field::secret("text", Rule::Body { max_chars: 256_000 }, true)`
+- **rules_explain** (write) — Explains which rule and outbound the YAML draft in `text` selects for `target` (a host, IP address or URL). The engine does not contact or resolve the target or probe group members. Compiling a draft can load rule sets from the configured catalogue.
+  - Optional `id` supplies only that config's group selections. It defaults to the active config. Optional `user_agent` simulates a plaintext HTTP header and is neither stored nor logged.
+  - returns `{source, label, target, network, port, outbound, group?, needs_dns, warnings}`. A true `needs_dns` means the live result can depend on DNS.
+  - fields: `Field::secret("text", RULE_TEXT, true), Field::secret("target", Rule::Text { max_bytes: 8192, max_chars: 2048 }, true), Field::secret("user_agent", Rule::Text { max_bytes: 16384, max_chars: 4096 }, false), Field::opt("id", CONFIG_ID)`
 - **connections** (write) — The engine's open and recently closed connections. Returns `{epoch, active: [Conn], closed: [Conn]}`.
+  - `source` identifies the client IP. When present, `failure_stage` and `error` describe an abnormal close. Intentional YouTube blocks have `outbound: "block"` and `rule: "YouTube TCP"`. The closed history holds up to 200 connections across runs of the same process.
 - **connections_close** (write) — Closes one connection, or all (id 0). Returns `{"closed": n}`.
   - fields: `Field::req("id", Rule::Int { min: 0, max: 9_007_199_254_740_991 })`
 - **logs** (write) — The engine's log lines after a sequence number. Returns `{epoch, next, lines: [{seq, time, run, level, text}]}`.

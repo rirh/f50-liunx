@@ -21,6 +21,10 @@ pub(crate) struct Ports {
 /// How long one probe may take (the engine's `timeout_ms`).
 pub(crate) const PROBE_TIMEOUT_MS: u64 = 5000;
 
+/// dnsmasq forwards queries from the router, but connections arrive from LAN clients.
+/// Use protected real answers because Fake-IP leases belong to the querying address.
+pub(crate) const GATEWAY_DNS_MODE: &str = "compatible";
+
 /// The selected node, usable.
 pub(crate) fn selected(p: &Profile) -> Result<&Node> {
     let id = p.selected.as_deref().ok_or_else(|| Error::failed("no node is selected"))?;
@@ -34,6 +38,10 @@ pub(crate) fn selected(p: &Profile) -> Result<&Node> {
 /// `POST /v1/start`: the selected node with its front nodes, every node the rules may name, the config in use,
 /// its saved select-group picks and the 测速 address (the engine's group tests and node check use it too).
 pub(crate) fn start(p: &Profile, ports: Ports) -> Result<Value> {
+    p.ensure_live_rules()?;
+    let config = p.active();
+    // Global and direct modes never read rules and may run while a legacy config awaits conversion.
+    let yaml = if config.pending_import { "" } else { config.text.as_str() };
     let node = selected(p)?;
     let via = nodes::via_links(p, node)?;
     Ok(json!({
@@ -42,7 +50,10 @@ pub(crate) fn start(p: &Profile, ports: Ports) -> Result<Value> {
         "via": via,
         "mode": "gateway",
         "routing": p.routing.as_str(),
-        "rules_json": p.active().text,
+        "dns_mode": GATEWAY_DNS_MODE,
+        "youtube_tcp": p.settings.youtube_tcp,
+        // StartRequest.RulesYAML retains the historical wire key.
+        "rules_json": yaml,
         "rule_sets": p.settings.rule_sets_url,
         "port": ports.mixed,
         "tproxy_port": ports.tproxy,

@@ -6,31 +6,19 @@ import {
   type LucideIcon,
   SplitIcon,
 } from "lucide-react";
-import { appPack } from "./app-packs";
-import { formatDoc } from "./route-doc";
-import { buildAppPackRule } from "../rules/rule-row";
 import type { Config, Routing } from "../types";
 
 export const BUILTIN_ID = "default";
 export const isBuiltin = (c: Pick<Config, "id" | "builtin">) =>
   c.builtin || c.id === BUILTIN_ID;
 
-/** What the default config does, in plain words (keep in step with f50d's built-in text and the engine's tail). */
+/** What the default config does, in plain words (keep in step with the embedded YAML). */
 export const builtinSummary = (): { what: string; proxy: boolean }[] => [
   { what: t("proxy.rules.builtin.ai"), proxy: true },
   { what: t("proxy.rules.builtin.foreign"), proxy: true },
   { what: t("proxy.rules.builtin.cn"), proxy: false },
   { what: t("proxy.rules.builtin.rest"), proxy: true },
 ];
-
-/** A new config starts as the default in unified rule form: AI rules first, the rest via the node. */
-export function newConfigText(): string {
-  const rules = ["anthropic", "openai", "gemini"].flatMap((id) => {
-    const pack = appPack(id);
-    return pack ? [buildAppPackRule(pack, pack.outbound ?? "proxy")] : [];
-  });
-  return formatDoc({ rules, final: "proxy" });
-}
 
 /** A unique default name: 配置 2, 配置 3, … */
 export function nextConfigName(configs: Config[]): string {
@@ -60,7 +48,7 @@ export function nameFromUrl(url: string, configs: Config[]): string {
     const file = decodeURIComponent(
       u.pathname.split("/").filter(Boolean).at(-1) ?? "",
     );
-    name = file.replace(/\.(json|conf|list|txt)$/i, "") || u.hostname;
+    name = file.replace(/\.(json|conf|list|txt|ya?ml)$/i, "") || u.hostname;
   } catch {
     // not a URL: f50d refuses it anyway
   }

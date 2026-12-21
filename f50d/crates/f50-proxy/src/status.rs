@@ -40,6 +40,16 @@ pub(crate) fn view(s: &Snapshot, engine: Option<&Value>) -> Value {
     let node = p.selected.as_deref().and_then(|id| p.node(id)).map(|n| json!({ "id": n.id, "name": n.name }));
     let e = engine.filter(|_| running);
     let num = |k: &str| e.and_then(|e| e[k].as_u64()).unwrap_or(0);
+    // Only expose aggregate counters publicly. Per-device details stay on the protected connections API.
+    let gateway = e.and_then(|e| e.get("gateway")).filter(|g| g.is_object()).map(|g| {
+        json!({
+            "queue_drops": g["queue_drops"].as_u64(),
+            "budget_drops": g["budget_drops"].as_u64(),
+            "flow_drops": g["flow_drops"].as_u64(),
+            "youtube_tcp": g["youtube_tcp"].as_bool(),
+            "quic_blocks": g["quic_blocks"].as_u64(),
+        })
+    });
     let groups = match e.map(|e| &e["groups"]) {
         Some(Value::Array(g)) => Value::Array(g.clone()),
         Some(_) => json!([]),
@@ -56,6 +66,7 @@ pub(crate) fn view(s: &Snapshot, engine: Option<&Value>) -> Value {
         "up": num("up"),
         "down": num("down"),
         "mem": engine.and_then(|e| e["mem"].as_u64()).unwrap_or(0),
+        "gateway": gateway,
         "engine": engine.and_then(|e| e["version"].as_str()),
         "intercept_router": p.settings.intercept_router,
         "fail_closed": p.settings.fail_closed,

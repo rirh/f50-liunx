@@ -115,6 +115,19 @@ function General({ settings: s }: { settings: ProxySettings }) {
             onChange={(v) => apply({ intercept_router: v })}
           />
           <FieldSeparator />
+          {s.youtube_tcp !== undefined && (
+            <>
+              <SwitchRow
+                id="ps-youtube-tcp"
+                label={t("proxy.settings.youtubeTCP.label")}
+                hint={t("proxy.settings.youtubeTCP.hint")}
+                checked={s.youtube_tcp}
+                disabled={set.isPending}
+                onChange={(v) => apply({ youtube_tcp: v })}
+              />
+              <FieldSeparator />
+            </>
+          )}
           <SwitchRow
             id="ps-fail-closed"
             label={t("proxy.settings.failClosed.label")}

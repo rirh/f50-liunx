@@ -102,26 +102,32 @@ export function NodeGroup({
       >
         <div
           className={cn(
-            "flex min-h-14 items-center gap-1 pr-2",
-            bare && "md:pr-0",
+            "flex min-h-10 items-center gap-0.5 pr-1.5",
+            bare && "md:min-h-8 md:pr-0",
           )}
         >
           <CollapsibleTrigger
             className={cn(
-              "flex min-w-0 flex-1 flex-col justify-center gap-0.5 self-stretch py-2.5 pl-4 text-left outline-none focus-visible:bg-muted/60",
-              bare && "md:rounded-md md:pl-1",
+              "flex min-w-0 flex-1 flex-col justify-center self-stretch py-1.5 pl-3 text-left outline-none focus-visible:bg-muted/60",
+              bare &&
+                "md:flex-row md:items-baseline md:justify-start md:gap-2 md:rounded-md md:py-1 md:pl-0.5",
             )}
           >
             <span
               className={cn(
-                "truncate text-sm font-semibold",
-                bare && "md:text-base",
+                "truncate text-[13px] font-semibold",
+                bare && "md:shrink-0 md:text-sm",
               )}
             >
               {title}
             </span>
             {description && (
-              <span className="truncate text-xs text-muted-foreground tabular-nums">
+              <span
+                className={cn(
+                  "truncate text-[11px] text-muted-foreground tabular-nums",
+                  bare && "md:min-w-0",
+                )}
+              >
                 {description}
               </span>
             )}
@@ -129,11 +135,11 @@ export function NodeGroup({
           {actions}
           <CollapsibleTrigger
             aria-label={open ? t("proxy.fold.close") : t("proxy.fold.open")}
-            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <ChevronRightIcon
               className={cn(
-                "size-4 transition-transform duration-200 motion-reduce:transition-none",
+                "size-3.5 transition-transform duration-200 motion-reduce:transition-none",
                 open && "rotate-90",
               )}
             />

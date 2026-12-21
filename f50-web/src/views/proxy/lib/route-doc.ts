@@ -1,10 +1,15 @@
-/**
- * A config's text (`Config.text`) as the editor sees it: groups, apps, rules and final (one-node's
- * `web/src/app/pc/lib/route-doc.ts`, its logic unchanged; messages through i18n). Old documents with only rules and
- * final read the same; keys we don't know are kept as they are.
- */
+/** The single YAML routing document shared by the editor, f50d and the engine. */
 import { t } from "@/i18n";
-import { APP_PACKS, type AppMatch, appPack } from "./app-packs";
+import {
+  Document,
+  isMap,
+  isNode,
+  isScalar,
+  LineCounter,
+  parseDocument,
+  visit,
+} from "yaml";
+import type { AppMatch } from "./app-packs";
 import type { GroupType } from "../types";
 
 export type { GroupType };
@@ -26,7 +31,10 @@ export type RouteDoc = {
   groups?: RouteGroup[];
   apps?: RouteApp[];
   rules?: unknown[];
+  rule_set?: { tag: string; [key: string]: unknown }[];
   final?: string;
+  rules_only?: boolean;
+  import_warnings?: string[];
   [key: string]: unknown;
 };
 
@@ -49,89 +57,132 @@ export const MIN_INTERVAL = 60;
 
 export type ParsedDoc =
   | { ok: true; doc: RouteDoc }
-  /** Not something the cards can show: bad JSON, a whole sing-box config, a bare array. */
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; line?: number };
 
-export function parseDoc(text: string): ParsedDoc {
-  if (!text.trim()) return { ok: true, doc: {} };
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch (e) {
-    return {
-      ok: false,
-      reason: t("proxy.doc.syntax", { message: (e as Error).message }),
-    };
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value))
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+
+const ROUTE_KEYS = [
+  "groups", "apps", "rules", "rule_set", "final", "routing_preset",
+  "local_dns", "hosts", "always_real_ip", "proxy_known_sites", "rules_only",
+];
+
+/** A projection for the controls. Only the engine's importer reads external formats. */
+function readRoute(
+  value: unknown,
+  lineAt: (key: string, index?: number) => number,
+): ParsedDoc {
+  if (!isRecord(value) || !ROUTE_KEYS.some((key) => key in value))
     return { ok: false, reason: t("proxy.doc.notObject") };
-  const doc = value as RouteDoc;
-  if ("route" in doc) return { ok: false, reason: t("proxy.doc.singBox") };
-  const arrays = ["groups", "apps", "rules"] as const;
-  for (const key of arrays)
-    if (doc[key] !== undefined && !Array.isArray(doc[key]))
-      return { ok: false, reason: t("proxy.doc.notArray", { key }) };
+  if ("route" in value || "shadowrocket" in value || "version" in value)
+    return { ok: false, reason: t("proxy.doc.importFirst") };
+  const doc: RouteDoc = value;
+  if (doc.rules_only !== undefined && typeof doc.rules_only !== "boolean")
+    return { ok: false, reason: t("proxy.doc.rulesOnly"), line: lineAt("rules_only") };
+  if (
+    doc.import_warnings !== undefined &&
+    (!Array.isArray(doc.import_warnings) ||
+      doc.import_warnings.some((warning) => typeof warning !== "string"))
+  )
+    return { ok: false, reason: t("proxy.doc.notArray", { key: "import_warnings" }) };
+  for (const key of ["groups", "apps", "rules", "rule_set"] as const) {
+    const items = doc[key];
+    if (items === undefined) continue;
+    if (!Array.isArray(items))
+      return { ok: false, reason: t("proxy.doc.notArray", { key }), line: lineAt(key) };
+    const index = items.findIndex((item) => {
+      if (!isRecord(item)) return true;
+      switch (key) {
+        case "groups":
+          return (
+            typeof item.name !== "string" ||
+            typeof item.type !== "string" ||
+            (item.filter !== undefined && typeof item.filter !== "string") ||
+            (item.nodes !== undefined &&
+              (!Array.isArray(item.nodes) || item.nodes.some((n) => typeof n !== "string")))
+          );
+        case "apps":
+          return typeof item.app !== "string" || typeof item.outbound !== "string" || !isRecord(item.match);
+        case "rule_set":
+          return typeof item.tag !== "string";
+        case "rules":
+          return (
+            !Object.keys(item).length ||
+            (item.outbound !== undefined && typeof item.outbound !== "string") ||
+            (item.action !== undefined && typeof item.action !== "string")
+          );
+      }
+    });
+    if (index >= 0)
+      return {
+        ok: false,
+        reason: t("proxy.doc.badItem", { key, n: index + 1 }),
+        line: lineAt(key, index),
+      };
+  }
   if (doc.final !== undefined && typeof doc.final !== "string")
-    return { ok: false, reason: t("proxy.doc.finalString") };
+    return { ok: false, reason: t("proxy.doc.finalString"), line: lineAt("final") };
   return { ok: true, doc };
 }
 
-/** ads first so it blocks before anything else proxies; 国内常用 last. */
-const appRank = (id: string) => {
-  if (id === "ads") return -1;
-  if (id === "cn") return APP_PACKS.length + 1;
-  const i = APP_PACKS.findIndex((p) => p.id === id);
-  return i < 0 ? APP_PACKS.length : i;
-};
-
-/** On save: apps in catalog order with the catalog's current match. */
-export function refreshApps(apps: RouteApp[]): RouteApp[] {
-  return apps
-    .map((a) => {
-      const pack = appPack(a.app);
-      return pack ? { ...a, match: structuredClone(pack.match) } : a;
-    })
-    .sort((a, b) => appRank(a.app) - appRank(b.app));
+export function parseYamlDoc(text: string): ParsedDoc {
+  if (!text.trim()) return { ok: false, reason: t("proxy.doc.notObject") };
+  try {
+    const lineCounter = new LineCounter();
+    const source = parseDocument(text, { lineCounter, stringKeys: true });
+    const error = source.errors[0] ?? source.warnings[0];
+    if (error)
+      return {
+        ok: false,
+        reason: error.message.split("\n")[0],
+        line: lineCounter.linePos(error.pos[0]).line,
+      };
+    if (!isMap(source.contents) || source.contents.flow)
+      return { ok: false, reason: t("proxy.doc.importFirst") };
+    const value: unknown = source.toJS({
+      maxAliasCount: 0,
+      reviver: (_, item) => {
+        if (typeof item === "number" && !Number.isFinite(item))
+          throw new Error(t("proxy.doc.badNumber"));
+        return item;
+      },
+    });
+    return readRoute(value, (key, index) => {
+      const path: (string | number)[] = [key];
+      if (index !== undefined) path.push(index);
+      const node = source.getIn(path, true);
+      return isNode(node) && node.range ? lineCounter.linePos(node.range[0]).line : 1;
+    });
+  } catch (e) {
+    return { ok: false, reason: (e as Error).message };
+  }
 }
 
-/** groups, apps, rules, final first; empty lists left out, so an old document stays old-shaped. */
-export function formatDoc(doc: RouteDoc): string {
-  const { groups, apps, rules, final, ...rest } = doc;
-  const out: RouteDoc = {};
-  if (groups?.length) out.groups = groups;
-  if (apps?.length) out.apps = apps;
-  if (rules?.length) out.rules = rules;
-  if (final) out.final = final;
-  Object.assign(out, rest);
-  if (Object.keys(out).length === 0) return "";
-  return `${compactJson(out)}\n`;
-}
-
-/**
- * Two-space JSON with lists of plain values on one line. Only whitespace that holds a newline is touched, and JSON
- * strings never contain one.
- */
-export function compactJson(value: unknown): string {
-  return JSON.stringify(value, null, 2).replace(
-    /\[\n\s*([^[\]{}]*?)\n\s*\]/g,
-    (_, body: string) => `[${body.replace(/,\n\s*/g, ", ")}]`,
-  );
-}
-
-/** What gets saved: the document with fresh app matches, or the text untouched if it isn't one. */
-export function docForSave(text: string): string {
-  const parsed = parseDoc(text);
-  if (!parsed.ok) return text;
-  const { doc } = parsed;
-  return formatDoc({ ...doc, apps: refreshApps(doc.apps ?? []) });
-}
-
-/** Same document, formatting aside. */
-export function sameDoc(a: string, b: string): boolean {
-  if (a === b) return true;
-  const x = parseDoc(a);
-  const y = parseDoc(b);
-  return x.ok && y.ok && formatDoc(x.doc) === formatDoc(y.doc);
+/** Retain comments and formatting on untouched sections when a helper changes a field. */
+export function formatDoc(doc: RouteDoc, previous?: string): string {
+  const next = Object.fromEntries(Object.entries(doc).filter(([, v]) => v !== undefined));
+  if (!Object.keys(next).length) next.rules = [];
+  const yaml: Document = previous
+    ? parseDocument(previous, { stringKeys: true })
+    : new Document(next, { aliasDuplicateObjects: false });
+  if (yaml.errors.length) throw yaml.errors[0];
+  if (previous && isMap(yaml.contents)) {
+    const root = yaml.contents;
+    const before = root.toJSON() as Record<string, unknown>;
+    for (const key of Object.keys(before))
+      if (!Object.hasOwn(next, key)) root.delete(key);
+    for (const [key, value] of Object.entries(next)) {
+      if (JSON.stringify(before[key]) !== JSON.stringify(value))
+        root.set(key, yaml.createNode(value, { aliasDuplicateObjects: false }));
+    }
+  }
+  visit(yaml, {
+    Seq(_, seq) {
+      if (!seq.range && seq.items.length <= 4 && seq.items.every(isScalar))
+        seq.flow = true;
+    },
+  });
+  return yaml.toString({ indent: 2, lineWidth: 0, flowCollectionPadding: false });
 }
 
 /**

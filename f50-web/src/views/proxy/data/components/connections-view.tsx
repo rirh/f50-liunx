@@ -147,6 +147,14 @@ function columns(
             <span className="truncate text-xs text-muted-foreground tabular-nums">
               {meta.join(" · ")}
             </span>
+            {c.error && (
+              <span className="truncate text-xs text-destructive" title={c.error}>
+                {c.error}
+              </span>
+            )}
+            {c.rule === "YouTube TCP" && (
+              <span className="text-xs text-muted-foreground">{c.rule}</span>
+            )}
           </div>
         );
       },
@@ -250,6 +258,8 @@ export function ConnectionsView() {
           c.host.toLowerCase().includes(q) ||
           c.ip?.includes(q) ||
           c.source?.includes(q) ||
+          c.error?.toLowerCase().includes(q) ||
+          c.rule?.toLowerCase().includes(q) ||
           String(c.port) === q),
     );
     // the engine lists open ones oldest first; closed ones are newest first already

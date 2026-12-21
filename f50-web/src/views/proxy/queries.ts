@@ -4,7 +4,12 @@ import { usePoll } from "@/hooks/use-live";
 import { t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { ApiError } from "@/lib/ubus";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useSetAtom, useStore } from "jotai";
 import { toast } from "@/components/ui/toast";
 import {
@@ -14,6 +19,7 @@ import {
   deleteNode,
   editSubscription,
   getConnections,
+  getEgress,
   getLocalSocks,
   getLogs,
   getProfile,
@@ -68,6 +74,58 @@ export function useProfile() {
   return useQuery({ queryKey: proxyKeys.profile, queryFn: getProfile });
 }
 
+export interface EgressChecks {
+  profile: Awaited<ReturnType<typeof getEgress>> | undefined;
+  fetching: boolean;
+  refresh: () => void;
+}
+
+/** Live exit IP and IPWhere purity for the active proxy run; stays idle while switching or offline. */
+export function useEgress(
+  profile: Profile | undefined,
+  status: ProxyStatus | undefined,
+): EgressChecks | null {
+  const switching = useIsMutating({ mutationKey: ["f50.proxy", "set"] }) > 0;
+  const health = status?.health;
+  const online = health?.online !== false;
+  const active = Boolean(
+    profile &&
+      status?.state === "running" &&
+      status.since != null &&
+      online &&
+      !health?.recovering &&
+      status.routing === profile.routing &&
+      (status.routing === "direct" || status.node?.id === profile.selected),
+  );
+  const query = useQuery({
+    enabled: active && !switching,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: true,
+    gcTime: 0,
+    retry: false,
+    refetchOnReconnect: false,
+    queryKey: active
+      ? [
+          ...proxyKeys.egress,
+          status?.since ?? 0,
+          status?.node?.id ?? "",
+          status?.node?.name ?? "",
+          status?.routing ?? "",
+        ]
+      : proxyKeys.egress,
+    queryFn: getEgress,
+  });
+  if (!active || switching) return null;
+  return {
+    profile: query.isError ? undefined : query.data,
+    fetching: query.isFetching,
+    refresh: () => {
+      if (query.isFetching) return;
+      void query.refetch();
+    },
+  };
+}
+
 function useSetProfile() {
   const qc = useQueryClient();
   return (p: Profile) => qc.setQueryData(proxyKeys.profile, p);
@@ -102,7 +160,11 @@ export function useSetSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: SettingsArgs) => setSettings(args),
-    onSuccess: (settings) => {
+    onSuccess: (settings, args) => {
+      if (args.youtube_tcp !== undefined) {
+        void qc.invalidateQueries({ queryKey: proxyKeys.status });
+        void qc.invalidateQueries({ queryKey: proxyKeys.connections });
+      }
       qc.setQueryData<Profile>(proxyKeys.profile, (p) =>
         p ? { ...p, settings } : p,
       );
@@ -323,7 +385,7 @@ export function useDeleteConfig() {
   });
 }
 
-/** A poll of the connections: when it was taken and each open connection's rate. */
+/** One poll, including the last increments of connections that just closed. */
 export type ConnectionsSnapshot = Connections & {
   at: number;
   rates: Map<number, { up: number; down: number }>;
@@ -337,14 +399,16 @@ function connectionRates(
   const rates = new Map<number, { up: number; down: number }>();
   if (!prev || prev.epoch !== data.epoch || at <= prev.at) return rates;
   const dt = (at - prev.at) / 1000;
+  if (dt > 5) return rates; // paused tab or stale cache
   const before = new Map(prev.active.map((c) => [c.id, c]));
-  for (const c of data.active) {
+  const ended = new Set(prev.closed.map((c) => c.id));
+  for (const c of [...data.active, ...data.closed]) {
+    if (ended.has(c.id)) continue;
     const p = before.get(c.id);
-    if (p)
-      rates.set(c.id, {
-        up: Math.max(0, (c.up - p.up) / dt),
-        down: Math.max(0, (c.down - p.down) / dt),
-      });
+    rates.set(c.id, {
+      up: Math.max(0, (c.up - (p?.up ?? 0)) / dt),
+      down: Math.max(0, (c.down - (p?.down ?? 0)) / dt),
+    });
   }
   return rates;
 }

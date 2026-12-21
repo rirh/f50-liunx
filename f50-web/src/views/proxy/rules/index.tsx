@@ -25,7 +25,6 @@ export default function RulesPage() {
   const profile = useProfile();
 
   const [dirty, setDirty] = useState(false);
-  const [refreshNonce, setRefreshNonce] = useState(0);
   const [pendingSwitchId, setPendingSwitchId] = useState<string | null>(null);
 
   const navigateConfig = useCallback(
@@ -72,35 +71,34 @@ export default function RulesPage() {
                     profile={p}
                     selectedId={selected.id}
                     onSelect={requestSelect}
-                    onCreated={(c) => {
-                      setDirty(false);
-                      navigateConfig(c.id);
-                    }}
+                    dirty={dirty}
+                    onCreated={(c) => requestSelect(c.id)}
                     onDeleted={(id) => {
                       if (id === selected.id) {
                         setDirty(false);
                         navigateConfig(null);
                       }
                     }}
-                    onRefreshed={(id) => {
-                      if (id === selected.id) {
-                        setDirty(false);
-                        setRefreshNonce((n) => n + 1);
-                      }
-                    }}
                   />
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                    <ConfigEditor
-                      key={`${selected.id}:${refreshNonce}`}
-                      profile={p}
-                      config={selected}
-                      readOnly={isBuiltin(selected)}
-                      onDirtyChange={setDirty}
-                      onNavigateConfig={(id) => {
-                        setDirty(false);
-                        navigateConfig(id);
-                      }}
-                    />
+                    {selected.pending_import ? (
+                      <div role="alert" className="flex items-start gap-2 p-4 text-sm">
+                        <CircleAlertIcon className="size-4 shrink-0 text-amber-600" />
+                        {t("proxy.rules.pendingImport")}
+                      </div>
+                    ) : (
+                      <ConfigEditor
+                        key={selected.id}
+                        profile={p}
+                        config={selected}
+                        readOnly={isBuiltin(selected)}
+                        onDirtyChange={setDirty}
+                        onNavigateConfig={(id) => {
+                          setDirty(false);
+                          navigateConfig(id);
+                        }}
+                      />
+                    )}
                   </div>
                 </div>
               )}

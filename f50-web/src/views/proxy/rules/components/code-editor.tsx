@@ -1,4 +1,12 @@
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import {
+  type ClipboardEventHandler,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
@@ -21,95 +29,7 @@ export interface CodeError {
 
 const LINE_HEIGHT_PX = 20;
 const PAD_TOP_PX = 10;
-
-const MODIFIER_RE =
-  /^(?:no-resolve|force-remote-dns|pre-matching|extended-matching|dns-failed|update-interval=\d+)$/i;
-
-const RULE_KEYWORDS = new Set([
-  "DOMAIN",
-  "DOMAIN-SUFFIX",
-  "DOMAIN-KEYWORD",
-  "DOMAIN-REGEX",
-  "IP-CIDR",
-  "IP-CIDR6",
-  "GEOSITE",
-  "GEOIP",
-  "DST-PORT",
-  "NETWORK",
-  "PROTOCOL",
-  "AND",
-  "OR",
-  "NOT",
-  "MATCH",
-  "FINAL",
-  "JSON",
-]);
-
-function renderJsonLine(line: string, keyPrefix: string): ReactNode[] {
-  const tokens: ReactNode[] = [];
-  const re =
-    /("(?:\\.|[^"\\])*")(\s*:)?|(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],:])/g;
-  let last = 0;
-  let idx = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(line)) !== null) {
-    if (m.index > last) {
-      tokens.push(line.slice(last, m.index));
-    }
-    if (m[1] !== undefined) {
-      if (m[2] !== undefined) {
-        tokens.push(
-          <span key={`${keyPrefix}-${idx++}`} className="text-sky-600 dark:text-sky-400">
-            {m[1]}
-          </span>,
-        );
-        tokens.push(
-          <span key={`${keyPrefix}-${idx++}`} className="text-muted-foreground">
-            {m[2]}
-          </span>,
-        );
-      } else {
-        tokens.push(
-          <span
-            key={`${keyPrefix}-${idx++}`}
-            className="text-emerald-700 dark:text-emerald-400"
-          >
-            {m[1]}
-          </span>,
-        );
-      }
-    } else if (m[3] !== undefined) {
-      tokens.push(
-        <span
-          key={`${keyPrefix}-${idx++}`}
-          className="text-indigo-600 dark:text-indigo-400"
-        >
-          {m[3]}
-        </span>,
-      );
-    } else if (m[4] !== undefined) {
-      tokens.push(
-        <span
-          key={`${keyPrefix}-${idx++}`}
-          className="text-amber-600 dark:text-amber-400"
-        >
-          {m[4]}
-        </span>,
-      );
-    } else if (m[5] !== undefined) {
-      tokens.push(
-        <span key={`${keyPrefix}-${idx++}`} className="text-muted-foreground">
-          {m[5]}
-        </span>,
-      );
-    }
-    last = m.index + m[0].length;
-  }
-  if (last < line.length) {
-    tokens.push(line.slice(last));
-  }
-  return tokens;
-}
+const ROW_BATCH = 64;
 
 function outboundClass(name: string): string {
   const upper = name.trim().toUpperCase();
@@ -119,131 +39,88 @@ function outboundClass(name: string): string {
   if (upper === "DIRECT") {
     return "font-medium text-emerald-600 dark:text-emerald-400";
   }
-  if (upper.startsWith("REJECT")) {
+  if (upper === "BLOCK" || upper.startsWith("REJECT")) {
     return "font-medium text-rose-600 dark:text-rose-400";
   }
   return "font-medium text-amber-700 dark:text-amber-300";
 }
 
-function splitTopSegments(
-  line: string,
-): { text: string; trailingComma: boolean }[] {
-  const parts: { text: string; trailingComma: boolean }[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === "(") depth++;
-    else if (c === ")" && depth > 0) depth--;
-    else if (c === "," && depth === 0) {
-      parts.push({ text: line.slice(start, i), trailingComma: true });
-      start = i + 1;
-    }
-  }
-  parts.push({ text: line.slice(start), trailingComma: false });
-  return parts;
-}
-
-function renderRulesLine(line: string, keyPrefix: string): ReactNode {
-  const trimmed = line.trim();
-  if (!trimmed) return null;
-  if (
-    trimmed.startsWith("#") ||
-    trimmed.startsWith(";") ||
-    trimmed.startsWith("//")
-  ) {
-    return <span className="text-muted-foreground italic">{line}</span>;
-  }
-  if (/^\[[^\]]+\]$/.test(trimmed)) {
-    return (
-      <span className="font-semibold text-violet-600 dark:text-violet-400">
-        {line}
-      </span>
-    );
-  }
-  const jsonMatch = /^(\s*)(json)(\s*,)(.*)$/i.exec(line);
-  if (jsonMatch) {
-    const [, lead, kw, comma, rest] = jsonMatch;
-    const endBrace = rest.lastIndexOf("}");
-    const jsonPart = endBrace >= 0 ? rest.slice(0, endBrace + 1) : rest;
-    const tail = endBrace >= 0 ? rest.slice(endBrace + 1) : "";
-    const commaTail = tail.indexOf(",");
-    return (
-      <>
-        {lead}
-        <span className="font-medium text-sky-600 dark:text-sky-400">{kw}</span>
-        <span className="text-muted-foreground">{comma}</span>
-        {renderJsonLine(jsonPart, `${keyPrefix}-j`)}
-        {commaTail >= 0 ? (
-          <>
-            <span className="text-muted-foreground">
-              {tail.slice(0, commaTail + 1)}
-            </span>
-            <span className={outboundClass(tail.slice(commaTail + 1))}>
-              {tail.slice(commaTail + 1)}
-            </span>
-          </>
-        ) : (
-          tail
-        )}
-      </>
-    );
-  }
-
-  const segs = splitTopSegments(line);
-  const firstTrim = segs[0]?.text.trim().toUpperCase() ?? "";
-  const isRule = RULE_KEYWORDS.has(firstTrim);
-  if (!isRule) return line;
-
-  const isMatch = firstTrim === "MATCH" || firstTrim === "FINAL";
-  let outboundIdx = -1;
-  if (isMatch && segs.length >= 2) {
-    outboundIdx = 1;
-  } else if (segs.length >= 3) {
-    for (let i = segs.length - 1; i >= 2; i--) {
-      if (!MODIFIER_RE.test(segs[i].text.trim())) {
-        outboundIdx = i;
+/** Block-style route YAML. Keep quoted hashes and URL fragments in the value. */
+function yamlParts(line: string) {
+  const prefix = /^( *)(- +)?(?:([\w.-]+):(?=\s|$))?/.exec(line)!;
+  const [, indent, dash = "", key] = prefix;
+  const rest = line.slice(prefix[0].length);
+  let end = rest.length;
+  if (rest.includes("#")) {
+    const tokens = /"(?:\\.|[^"\\])*"|'(?:''|[^'])*'|(?:^|\s)(#.*)/g;
+    for (const match of rest.matchAll(tokens)) {
+      if (match[1]) {
+        end = match.index;
         break;
       }
     }
   }
+  return {
+    indent,
+    dash,
+    key,
+    value: rest.slice(0, end),
+    comment: rest.slice(end),
+  };
+}
 
-  return segs.map((seg, i) => {
-    const mod = i >= 2 && MODIFIER_RE.test(seg.text.trim());
-    let cls = "";
-    if (i === 0) cls = "font-medium text-sky-600 dark:text-sky-400";
-    else if (mod) cls = "text-muted-foreground italic";
-    else if (i === outboundIdx) cls = outboundClass(seg.text);
-    return (
-      <span key={`${keyPrefix}-s${i}`}>
-        {cls ? <span className={cls}>{seg.text}</span> : seg.text}
-        {seg.trailingComma && <span className="text-muted-foreground">,</span>}
-      </span>
-    );
-  });
+function renderYamlLine(line: string): ReactNode {
+  const { indent, dash, key, value, comment } = yamlParts(line);
+  const scalar = value.trim();
+  let color = "text-emerald-700 dark:text-emerald-400";
+  if (/^(?:true|false|null|~)$/i.test(scalar))
+    color = "text-amber-600 dark:text-amber-400";
+  else if (/^[-+]?\d+(?:\.\d+)?$/.test(scalar))
+    color = "text-indigo-600 dark:text-indigo-400";
+  else if (key === "outbound" || key === "final")
+    color = outboundClass(scalar);
+  return (
+    <>
+      {indent}
+      {dash && <span className="text-muted-foreground">{dash}</span>}
+      {key && <span className="text-sky-600 dark:text-sky-400">{key}:</span>}
+      {value && <span className={color}>{value}</span>}
+      {comment && <span className="text-muted-foreground italic">{comment}</span>}
+    </>
+  );
+}
+
+function yamlNextIndent(line: string): string {
+  const { indent, dash, key, value } = yamlParts(line);
+  if (!key) return value.trim() === "-" ? indent + "  " : indent;
+  // Continue a mapping under "- key" and indent once more for a nested value.
+  return indent + " ".repeat(dash.length) + (value.trim() ? "" : "  ");
 }
 
 function cursorFromOffset(
   text: string,
   offset: number,
 ): { line: number; col: number } {
-  const slice = text.slice(0, Math.max(0, offset));
-  const lines = slice.split("\n");
-  return {
-    line: lines.length,
-    col: (lines.at(-1)?.length ?? 0) + 1,
-  };
+  let line = 1;
+  let start = 0;
+  while (start < offset) {
+    const next = text.indexOf("\n", start);
+    if (next === -1 || next >= offset) break;
+    line++;
+    start = next + 1;
+  }
+  return { line, col: offset - start + 1 };
 }
 
 /**
- * Lightweight VS Code-styled code editor for routing rules and JSON documents:
+ * YAML editor for routing documents:
  * line-number gutter, active-line highlight, syntax highlighting, error markers,
  * Cmd/Ctrl+F find-with-regex bar, Tab indentation, and bottom status bar.
  */
 export function CodeEditor({
   value,
   onChange,
-  language,
+  onPaste,
   readOnly = false,
   placeholder,
   ariaLabel,
@@ -253,7 +130,7 @@ export function CodeEditor({
 }: {
   value: string;
   onChange: (value: string) => void;
-  language: "rules" | "json";
+  onPaste?: ClipboardEventHandler<HTMLTextAreaElement>;
   readOnly?: boolean;
   placeholder?: string;
   ariaLabel: string;
@@ -269,6 +146,7 @@ export function CodeEditor({
   const [wrap, setWrap] = useState(false);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const [scrollTop, setScrollTop] = useState(0);
+  const [height, setHeight] = useState(0);
 
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
@@ -276,6 +154,21 @@ export function CodeEditor({
   const [findIndex, setFindIndex] = useState(0);
 
   const lines = useMemo(() => value.split("\n"), [value]);
+  // Only unwrapped rows have a fixed height. Keep a batch on either side
+  // so scrolling a large ruleset doesn't rebuild all the highlighted spans.
+  const batch = Math.floor(Math.max(0, scrollTop) / (ROW_BATCH * LINE_HEIGHT_PX));
+  const first = wrap ? 0 : Math.max(0, (batch - 1) * ROW_BATCH);
+  const last = wrap
+    ? lines.length
+    : Math.min(
+        lines.length,
+        (batch + 2) * ROW_BATCH + Math.ceil(height / LINE_HEIGHT_PX),
+      );
+  const visible = useMemo(() => lines.slice(first, last), [first, last, lines]);
+  const above = <div style={{ height: first * LINE_HEIGHT_PX }} />;
+  const below = (
+    <div style={{ height: (lines.length - last) * LINE_HEIGHT_PX }} />
+  );
   const errorMap = useMemo(() => {
     const map = new Map<number, string>();
     for (const e of errors) {
@@ -309,7 +202,7 @@ export function CodeEditor({
   const safeFindIdx =
     findMatches.length > 0 ? findIndex % findMatches.length : 0;
 
-  const syncScroll = () => {
+  const syncScroll = useCallback(() => {
     const ta = taRef.current;
     if (!ta) return;
     if (preRef.current) {
@@ -320,7 +213,17 @@ export function CodeEditor({
       gutterRef.current.scrollTop = ta.scrollTop;
     }
     setScrollTop(ta.scrollTop);
-  };
+  }, []);
+
+  useLayoutEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    const observer = new ResizeObserver(() => setHeight(ta.clientHeight));
+    observer.observe(ta);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(syncScroll, [syncScroll, visible, wrap]);
 
   const updateCursor = () => {
     const ta = taRef.current;
@@ -380,44 +283,51 @@ export function CodeEditor({
       setFindOpen(false);
       return;
     }
-    if (e.key === "Tab" && !readOnly) {
+    if (readOnly || e.nativeEvent.isComposing) return;
+    if (e.key !== "Tab" && e.key !== "Enter") return;
+
+    const ta = e.currentTarget;
+    const { selectionStart: start, selectionEnd: end } = ta;
+    const lineStart = value.slice(0, start).lastIndexOf("\n") + 1;
+    const edit = (next: string, from: number, to = from) => {
       e.preventDefault();
-      const ta = e.currentTarget;
-      const start = ta.selectionStart;
-      const end = ta.selectionEnd;
-      if (e.shiftKey) {
-        const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-        if (value.slice(lineStart, lineStart + 2) === "  ") {
-          const next = value.slice(0, lineStart) + value.slice(lineStart + 2);
-          onChange(next);
-          requestAnimationFrame(() => {
-            ta.setSelectionRange(
-              Math.max(lineStart, start - 2),
-              Math.max(lineStart, end - 2),
-            );
-            updateCursor();
-          });
-        }
-        return;
-      }
-      const next = `${value.slice(0, start)}  ${value.slice(end)}`;
       onChange(next);
       requestAnimationFrame(() => {
-        ta.setSelectionRange(start + 2, start + 2);
+        ta.setSelectionRange(from, to);
         updateCursor();
       });
+    };
+    if (e.key === "Enter") {
+      const indent = yamlNextIndent(value.slice(lineStart, start));
+      if (!indent) return;
+      const next = value.slice(0, start) + "\n" + indent;
+      edit(next + value.slice(end), next.length);
+    } else if (e.shiftKey || start !== end) {
+      // Indent all selected rows without replacing the selection with spaces.
+      const lastChar = end > start && value[end - 1] === "\n" ? end - 1 : end;
+      const newline = value.indexOf("\n", lastChar);
+      const blockEnd = newline === -1 ? value.length : newline;
+      const block = value.slice(lineStart, blockEnd);
+      const next = e.shiftKey
+        ? block.replace(/^ {1,2}/gm, "")
+        : block.replace(/^/gm, "  ");
+      const delta = e.shiftKey ? -(/^ {1,2}/.exec(block)?.[0].length ?? 0) : 2;
+      edit(
+        value.slice(0, lineStart) + next + value.slice(blockEnd),
+        Math.max(lineStart, start + delta),
+        Math.max(lineStart, end + next.length - block.length),
+      );
+    } else {
+      edit(value.slice(0, start) + "  " + value.slice(end), start + 2);
     }
   };
 
   const highlightedLines = useMemo(
     () =>
-      lines.map((line, i) => {
+      visible.map((line, index) => {
+        const i = first + index;
         const lineNo = i + 1;
         const hasErr = errorMap.has(lineNo);
-        const content =
-          language === "json"
-            ? renderJsonLine(line, `l${i}`)
-            : renderRulesLine(line, `l${i}`);
         return (
           <div
             key={i}
@@ -426,11 +336,11 @@ export function CodeEditor({
               hasErr && "bg-destructive/12",
             )}
           >
-            {content || "\u00a0"}
+            {line ? renderYamlLine(line) : "\u00a0"}
           </div>
         );
       }),
-    [errorMap, language, lines],
+    [errorMap, first, visible],
   );
 
   const gutterWidth = lines.length >= 1000 ? "w-13" : "w-11";
@@ -558,8 +468,9 @@ export function CodeEditor({
               gutterWidth,
             )}
           >
-            {lines.map((_, i) => {
-              const lineNo = i + 1;
+            {above}
+            {visible.map((_, i) => {
+              const lineNo = first + i + 1;
               const isCur = lineNo === cursor.line;
               const errMsg = errorMap.get(lineNo);
               return (
@@ -582,6 +493,7 @@ export function CodeEditor({
                 </div>
               );
             })}
+            {below}
           </div>
         )}
 
@@ -604,8 +516,9 @@ export function CodeEditor({
               wrap ? "break-all whitespace-pre-wrap" : "whitespace-pre",
             )}
           >
+            {above}
             {highlightedLines}
-            {value.endsWith("\n") && "\n"}
+            {below}
           </pre>
 
           <textarea
@@ -613,6 +526,7 @@ export function CodeEditor({
             aria-label={ariaLabel}
             value={value}
             readOnly={readOnly}
+            onPaste={readOnly ? undefined : onPaste}
             placeholder={placeholder}
             spellCheck={false}
             autoCapitalize="off"
@@ -691,9 +605,7 @@ export function CodeEditor({
           </button>
           <span className="hidden sm:inline">2 Spaces</span>
           <span className="hidden sm:inline">UTF-8</span>
-          <span className="uppercase">
-            {language === "json" ? "JSON" : "Rules"}
-          </span>
+          <span>YAML</span>
         </div>
       </div>
     </div>

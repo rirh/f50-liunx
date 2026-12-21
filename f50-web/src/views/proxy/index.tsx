@@ -22,7 +22,7 @@ export default function ProxyPage() {
   const update = useUpdateSubscription();
   const subs = profile.data?.subscriptions.length ?? 0;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <PageHeader
         title={t("proxy.page.title")}
         actions={
@@ -54,12 +54,14 @@ export default function ProxyPage() {
       />
       <QueryState query={profile} skeletonRows={8}>
         {(p) => (
-          <div className="flex min-w-0 flex-col gap-4 md:gap-5">
+          <div className="flex min-w-0 flex-col gap-3">
             {status.data?.blocked && (
               <Alert variant="destructive">
                 <ShieldAlertIcon />
                 <AlertTitle>{t("proxy.page.blockedTitle")}</AlertTitle>
-                <AlertDescription>{t("proxy.page.blockedBody")}</AlertDescription>
+                <AlertDescription>
+                  {t("proxy.page.blockedBody")}
+                </AlertDescription>
               </Alert>
             )}
             <ConnectHero profile={p} />

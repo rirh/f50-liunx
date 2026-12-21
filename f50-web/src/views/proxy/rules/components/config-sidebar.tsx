@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { FormDialog } from "@/components/f50/form-dialog";
 import {
   AlertDialog,
@@ -45,25 +45,22 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { ImportConfigDialog } from "./import-config-dialog";
-import { fetchConfig } from "../../api";
 import {
   duplicateConfigName,
   isBuiltin,
-  newConfigText,
   nextConfigName,
 } from "../../lib/configs";
-import { docForSave, parseDoc } from "../../lib/route-doc";
-import {
-  convertRemoteConfigText,
-  exportShadowrocketConf,
-} from "../../lib/shadowrocket";
+import { type ParsedDoc, parseYamlDoc } from "../../lib/route-doc";
+import { exportShadowrocketConf } from "../../lib/shadowrocket";
 import { useDeleteConfig, useSaveConfig, useSetProxy } from "../../queries";
 import type { Config, Profile } from "../../types";
+import {
+  loadRuleSource,
+  type RuleSource,
+  URL_RE,
+} from "../import-source";
 
-const URL_RE = /^https?:\/\/\S+$/;
-
-function configMeta(c: Config): string {
-  const parsed = parseDoc(c.text);
+function configMeta(parsed: ParsedDoc): string {
   if (!parsed.ok) return t("proxy.rules.rawShort");
   const count =
     (parsed.doc.rules ?? []).length + (parsed.doc.apps ?? []).length;
@@ -82,6 +79,7 @@ function downloadText(filename: string, content: string, mime: string) {
 
 function ConfigRowMenu({
   config,
+  parsed,
   activeConfigId,
   refreshing,
   pending,
@@ -95,6 +93,7 @@ function ConfigRowMenu({
   onDelete,
 }: {
   config: Config;
+  parsed: ParsedDoc;
   activeConfigId: string;
   refreshing: boolean;
   pending: boolean;
@@ -108,7 +107,6 @@ function ConfigRowMenu({
   onDelete: () => void;
 }) {
   const builtin = isBuiltin(config);
-  const parsed = parseDoc(config.text);
   const isActive = config.id === activeConfigId;
   const hasUrl = Boolean(config.url?.trim() && URL_RE.test(config.url.trim()));
 
@@ -134,7 +132,7 @@ function ConfigRowMenu({
           </DropdownMenuItem>
         )}
         {!builtin && (
-          <DropdownMenuItem onSelect={onEditMeta}>
+          <DropdownMenuItem disabled={config.pending_import} onSelect={onEditMeta}>
             <PencilIcon />
             {t("proxy.rules.editMeta")}
           </DropdownMenuItem>
@@ -145,13 +143,25 @@ function ConfigRowMenu({
             {t("proxy.rules.refresh")}
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem disabled={pending} onSelect={onDuplicate}>
+        <DropdownMenuItem disabled={pending || config.pending_import} onSelect={onDuplicate}>
           <CopyIcon />
           {t("proxy.rules.duplicate")}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {parsed.ok && (
           <>
+            <DropdownMenuItem
+              onSelect={() =>
+                downloadText(
+                  `${config.name.trim() || config.id}.yaml`,
+                  config.text,
+                  "application/yaml;charset=utf-8",
+                )
+              }
+            >
+              <DownloadIcon />
+              {t("proxy.rules.sections.exportYaml")}
+            </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() =>
                 downloadText(
@@ -190,14 +200,16 @@ function ConfigRowMenu({
         <DropdownMenuItem
           onSelect={() =>
             downloadText(
-              `${config.name.trim() || config.id}.json`,
-              config.text,
-              "application/json;charset=utf-8",
+              `${config.name.trim() || config.id}.${parsed.ok ? "json" : "txt"}`,
+              parsed.ok ? JSON.stringify(parsed.doc, null, 2) : config.text,
+              parsed.ok ? "application/json;charset=utf-8" : "text/plain;charset=utf-8",
             )
           }
         >
           <DownloadIcon />
-          {t("proxy.rules.sections.exportJson")}
+          {parsed.ok
+            ? t("proxy.rules.sections.exportJson")
+            : t("proxy.rules.sections.exportOriginal")}
         </DropdownMenuItem>
         {!builtin && (
           <>
@@ -219,14 +231,14 @@ export function ConfigSidebar({
   onSelect,
   onCreated,
   onDeleted,
-  onRefreshed,
+  dirty,
 }: {
   profile: Profile;
   selectedId: string;
   onSelect: (id: string) => void;
   onCreated: (config: Config) => void;
   onDeleted: (id: string) => void;
-  onRefreshed: (id: string) => void;
+  dirty: boolean;
 }) {
   const save = useSaveConfig();
   const remove = useDeleteConfig();
@@ -235,14 +247,32 @@ export function ConfigSidebar({
   const [importOpen, setImportOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [partial, setPartial] = useState<{
+    config: Config;
+    source: RuleSource;
+  } | null>(null);
   const [metaTarget, setMetaTarget] = useState<Config | null>(null);
   const [metaName, setMetaName] = useState("");
   const [metaUrl, setMetaUrl] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Config | null>(null);
 
+  const documents = useMemo(() => {
+    const map = new Map<string, ParsedDoc>();
+    for (const config of profile.configs) {
+      map.set(
+        config.id,
+        config.pending_import
+          ? { ok: false, reason: t("proxy.rules.pendingImport") }
+          : parseYamlDoc(config.text),
+      );
+    }
+    return map;
+  }, [profile.configs]);
+
+  // The device owns the default document. New configs start from the same YAML.
   const create = () =>
     save.mutate(
-      { name: nextConfigName(profile.configs), text: newConfigText() },
+      { name: nextConfigName(profile.configs), text: profile.configs[0].text },
       { onSuccess: (c) => onCreated(c) },
     );
 
@@ -254,9 +284,14 @@ export function ConfigSidebar({
       },
     );
 
-  const duplicate = (c: Config) =>
+  const duplicate = (c: Config) => {
+    const parsed = documents.get(c.id)!;
+    if (!parsed.ok) {
+      toast.error(parsed.reason);
+      return;
+    }
     save.mutate(
-      { name: duplicateConfigName(c.name, profile.configs), text: docForSave(c.text) },
+      { name: duplicateConfigName(c.name, profile.configs), text: c.text },
       {
         onSuccess: (next) => {
           toast.success(t("proxy.rules.duplicated", { name: next.name }));
@@ -264,6 +299,7 @@ export function ConfigSidebar({
         },
       },
     );
+  };
 
   const openMeta = (c: Config) => {
     setMetaName(c.name);
@@ -271,43 +307,42 @@ export function ConfigSidebar({
     setMetaTarget(c);
   };
 
+  const applyRefresh = (config: Config, source: RuleSource) => {
+    save.mutate(
+      {
+        id: config.id,
+        name: config.name,
+        text: source.yaml,
+        url: config.url?.trim(),
+      },
+      {
+        onSuccess: (saved) => {
+          if (saved.info?.warnings?.length) {
+            toast.warning(t("proxy.rules.savedWarn"), {
+              description: saved.info.warnings.join(t("proxy.listSep")),
+            });
+          } else {
+            toast.success(t("proxy.rules.saved"));
+          }
+        },
+      },
+    );
+  };
+
   const refreshConfig = async (c: Config) => {
     const rawUrl = c.url?.trim() ?? "";
     if (!rawUrl || !URL_RE.test(rawUrl)) return;
+    if (dirty && c.id === selectedId) {
+      toast.warning(t("proxy.rules.refreshDirty"));
+      return;
+    }
     setRefreshingId(c.id);
     try {
-      const { text: raw } = await fetchConfig(rawUrl);
-      const converted = await convertRemoteConfigText(
-        raw,
-        async (u) => (await fetchConfig(u)).text,
-      );
-      save.mutate(
-        { id: c.id, name: c.name, text: docForSave(converted.text), url: rawUrl },
-        {
-          onSuccess: () => {
-            onRefreshed(c.id);
-            if (converted.converted) {
-              toast.success(
-                t("proxy.rules.shadowrocketConverted", {
-                  count: converted.converted.count,
-                }),
-                {
-                  description:
-                    converted.converted.skipped > 0
-                      ? t("proxy.rules.shadowrocketSkipped", {
-                          count: converted.converted.skipped,
-                        })
-                      : converted.converted.warnings[0],
-                },
-              );
-            } else {
-              toast.success(t("proxy.rules.saved"));
-            }
-          },
-        },
-      );
+      const source = await loadRuleSource(rawUrl);
+      if (source.warnings.length) setPartial({ config: c, source });
+      else applyRefresh(c, source);
     } catch (e) {
-      toast.error(t("proxy.rules.fetchFailed"), {
+      toast.error(t("proxy.rules.importDialog.failed"), {
         description: errorMessage(e),
       });
     } finally {
@@ -319,7 +354,7 @@ export function ConfigSidebar({
     Boolean(metaUrl.trim()) && !URL_RE.test(metaUrl.trim());
   const selectedConfig =
     profile.configs.find((c) => c.id === selectedId) ?? profile.configs[0];
-  const anyPending = save.isPending || remove.isPending || set.isPending;
+  const anyPending = refreshingId !== null || save.isPending || remove.isPending || set.isPending;
 
   return (
     <>
@@ -358,6 +393,7 @@ export function ConfigSidebar({
         <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1">
           {profile.configs.map((c) => {
             const selected = c.id === selectedId;
+            const parsed = documents.get(c.id)!;
             const isActive = c.id === profile.active_config;
             const builtin = isBuiltin(c);
             const hasWarn = Boolean(c.info?.warnings?.length);
@@ -413,7 +449,7 @@ export function ConfigSidebar({
                         : "group-focus-within:opacity-0 group-hover:opacity-0",
                     )}
                   >
-                    {configMeta(c)}
+                    {configMeta(parsed)}
                   </span>
                   <div
                     className={cn(
@@ -425,6 +461,7 @@ export function ConfigSidebar({
                   >
                     <ConfigRowMenu
                       config={c}
+                      parsed={parsed}
                       activeConfigId={profile.active_config}
                       refreshing={refreshingId === c.id}
                       pending={anyPending}
@@ -463,6 +500,7 @@ export function ConfigSidebar({
         {selectedConfig && (
           <ConfigRowMenu
             config={selectedConfig}
+            parsed={documents.get(selectedConfig.id)!}
             activeConfigId={profile.active_config}
             refreshing={refreshingId === selectedConfig.id}
             pending={anyPending}
@@ -504,6 +542,32 @@ export function ConfigSidebar({
         onImported={onCreated}
       />
 
+      <AlertDialog
+        open={partial !== null}
+        onOpenChange={(open) => !open && setPartial(null)}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("proxy.rules.refreshPartial", { name: partial?.config.name ?? "" })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {partial?.source.warnings.join(t("proxy.listSep"))}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.action.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (partial) applyRefresh(partial.config, partial.source);
+              }}
+            >
+              {t("proxy.rules.refresh")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <FormDialog
         open={metaTarget !== null}
         onOpenChange={(open) => !open && setMetaTarget(null)}
@@ -531,7 +595,7 @@ export function ConfigSidebar({
                 id: metaTarget.id,
                 name: metaName.trim(),
                 text: metaTarget.text,
-                ...(metaUrl.trim() ? { url: metaUrl.trim() } : {}),
+                url: metaUrl.trim(),
               },
               {
                 onSuccess: () => {

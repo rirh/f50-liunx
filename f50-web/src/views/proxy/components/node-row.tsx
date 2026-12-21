@@ -55,7 +55,7 @@ export const NodeRow = memo(function NodeRow({
         }
       }}
       className={cn(
-        "group/row flex flex-col gap-2 px-4 py-2.5 outline-none focus-visible:bg-muted/60 md:squircle md:rounded-xl md:px-3.5 md:py-3",
+        "group/row flex flex-col gap-1 px-3 py-2 outline-none focus-visible:bg-muted/60 md:squircle md:rounded-lg md:px-2.5 md:py-2",
         "transition-[background-color,scale] duration-300 ease-(--ease-apple) motion-reduce:transition-none",
         selected
           ? "bg-primary/[0.07] md:bg-primary/[0.11]"
@@ -67,11 +67,14 @@ export const NodeRow = memo(function NodeRow({
             ),
       )}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <NodeFlag name={node.name} className={cn(bad && "opacity-40")} />
+      <div className="flex min-w-0 items-center gap-1.5">
+        <NodeFlag
+          name={node.name}
+          className={cn("h-3.5 w-5", bad && "opacity-40")}
+        />
         <span
           className={cn(
-            "truncate text-sm font-medium transition-colors duration-300",
+            "truncate text-[13px] font-medium transition-colors duration-300",
             selected && "text-primary",
             bad && "text-muted-foreground",
           )}
@@ -98,7 +101,7 @@ export const NodeRow = memo(function NodeRow({
               onProbe(node.id);
             }}
             className={cn(
-              "-mr-1.5 ml-auto h-6 shrink-0 px-1.5 text-xs font-medium tabular-nums",
+              "-mr-1 ml-auto h-5 shrink-0 px-1 text-[11px] font-medium tabular-nums",
               typeof latency === "number"
                 ? latencyTone(latency)
                 : failure
@@ -125,11 +128,11 @@ export const NodeRow = memo(function NodeRow({
           </Button>
         )}
       </div>
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1.5">
         {bad ? (
           <span
             title={node.problem ?? undefined}
-            className="flex min-w-0 flex-1 items-center gap-1 text-xs text-destructive"
+            className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-destructive"
           >
             <CircleAlertIcon className="size-3 shrink-0" />
             <span className="truncate">{t("proxy.node.broken")}</span>
@@ -150,7 +153,7 @@ export const NodeRow = memo(function NodeRow({
                 <span
                   key={tag}
                   className={cn(
-                    "shrink-0 rounded-[5px] px-1.5 text-[11px] leading-[18px] font-medium whitespace-nowrap transition-colors duration-300",
+                    "shrink-0 rounded-[4px] px-1 text-[10px] leading-[16px] font-medium whitespace-nowrap transition-colors duration-300",
                     selected
                       ? "bg-primary/[0.14] text-primary"
                       : "bg-foreground/[0.06] text-foreground/70",
@@ -165,7 +168,7 @@ export const NodeRow = memo(function NodeRow({
           asChild
           variant="ghost"
           size="icon-xs"
-          className="-mr-1 size-5 shrink-0 text-muted-foreground/70 transition-opacity duration-200 group-focus-within/row:opacity-100 group-hover/row:opacity-100 hover:text-primary md:opacity-0"
+          className="-mr-1 size-4.5 shrink-0 text-muted-foreground/70 transition-opacity duration-200 group-focus-within/row:opacity-100 group-hover/row:opacity-100 hover:text-primary md:opacity-0"
         >
           <Link
             to={`/proxy/node?id=${encodeURIComponent(node.id)}`}

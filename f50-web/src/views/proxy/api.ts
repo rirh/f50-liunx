@@ -15,6 +15,7 @@ import { ApiError, f50 } from "@/lib/ubus";
 import type {
   Config,
   Connections,
+  EgressProfile,
   GroupStatus,
   InspectedNode,
   LocalSocksStatus,
@@ -24,6 +25,7 @@ import type {
   ProxyNode,
   ProxySettings,
   ProxyStatus,
+  RuleExplanation,
   RulesInfo,
   SetArgs,
   SettingsArgs,
@@ -44,6 +46,7 @@ export const proxyKeys = {
   all: ["f50.proxy"] as const,
   status: ["f50.proxy", "status"] as const,
   profile: ["f50.proxy", "profile"] as const,
+  egress: ["f50.proxy", "egress"] as const,
   connections: ["f50.proxy", "connections"] as const,
   logs: ["f50.proxy", "logs"] as const,
   localSocks: ["f50.proxy", "local-socks"] as const,
@@ -51,6 +54,7 @@ export const proxyKeys = {
 
 export const getStatus = () => call<ProxyStatus>("status");
 export const getProfile = () => call<Profile>("profile");
+export const getEgress = () => call<EgressProfile>("egress");
 export const setProxy = (args: SetArgs) =>
   call<ProxyStatus>("set", { ...args });
 export const setSettings = (args: SettingsArgs) =>
@@ -114,8 +118,20 @@ export const saveConfig = (args: {
 }) => call<Config>("config_save", { ...args });
 export const deleteConfig = (id: string) =>
   call<Profile>("config_delete", { id });
-export const fetchConfig = (url: string) =>
-  call<{ text: string }>("config_fetch", { url });
+export const importConfig = (
+  source: { url: string } | { text: string },
+  defaultOutbound = "proxy",
+) =>
+  call<{ text: string }>("config_import", {
+    ...source,
+    default_outbound: defaultOutbound,
+  });
+export const explainRules = (args: {
+  text: string;
+  id: string;
+  target: string;
+  user_agent?: string;
+}) => call<RuleExplanation>("rules_explain", { ...args });
 export const checkRules = (text: string) =>
   call<RulesInfo>("rules_check", { text });
 

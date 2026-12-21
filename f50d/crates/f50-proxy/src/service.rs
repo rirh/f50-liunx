@@ -23,7 +23,7 @@ use tokio::time::Instant;
 use crate::ProxyConfig;
 use crate::client::Engine;
 use crate::firewall::{self, Spec};
-use crate::profile::Profile;
+use crate::profile::{Profile, Routing};
 use crate::request::{self, Ports};
 use crate::uplink::Uplink;
 
@@ -137,9 +137,9 @@ impl Inner {
     }
 
     /// Brings the run to what the profile says: started (again, with the current request) or stopped.
-    pub async fn apply(&self, _ops: &Ops<'_>) -> Result<()> {
-        let p = self.profile();
-        if !p.enabled {
+    pub async fn apply(&self, ops: &Ops<'_>) -> Result<()> {
+        let enabled = self.lock().profile.enabled;
+        if !enabled {
             self.stop_all().await;
             let mut st = self.lock();
             st.phase = Phase::Off;
@@ -170,7 +170,7 @@ impl Inner {
                 return Ok(());
             }
         }
-        let result = self.start_all(&p, &uplink).await;
+        let result = self.start_all(ops, &uplink).await;
         let mut st = self.lock();
         match result {
             Ok(uplink) => {
@@ -228,7 +228,16 @@ impl Inner {
     }
 
     /// The engine and its SOCKS listener must answer before routes and nft go up.
-    async fn start_all(&self, p: &Profile, uplink: &Uplink) -> Result<Option<Uplink>> {
+    async fn start_all(&self, ops: &Ops<'_>, uplink: &Uplink) -> Result<Option<Uplink>> {
+        let (routing, id) = {
+            let st = self.lock();
+            (st.profile.routing, st.profile.active_config.clone())
+        };
+        if routing == Routing::Rule && self.prepare_config(ops, &id).await.is_err() {
+            self.fail_clean(&self.profile()).await;
+            return Err(Error::failed("cannot migrate the active rule config; its original text was kept"));
+        }
+        let p = &self.profile();
         let req = match request::start(p, self.ports()) {
             Ok(r) => r,
             Err(e) => {
@@ -266,6 +275,11 @@ impl Inner {
             let mut st = self.lock();
             st.firewall = true;
             st.blocked = false;
+        }
+        // Discard answers cached before interception was ready. SIGHUP leaves DHCP and the listener running.
+        let signal = serde_json::json!({ "name": "dnsmasq", "signal": 1 });
+        if let Err(e) = self.platform.call("service", "signal", &signal).await {
+            tracing::warn!(error = %e, "could not flush the dnsmasq cache after proxy startup");
         }
         tracing::info!(node = req["name"].as_str().unwrap_or(""), routing = p.routing.as_str(), "proxy running");
         Ok(Some(current))
@@ -359,12 +373,17 @@ impl Inner {
     /// The active config checked again (the nodes changed: its groups' members, its warnings); on failure the old
     /// check stays.
     pub async fn recheck(&self, ops: &Ops<'_>) {
-        let (id, text, body) = {
+        let (id, pending, text) = {
             let st = self.lock();
             let c = st.profile.active();
-            (c.id.clone(), c.text.clone(), request::rules_check(&st.profile, &c.text))
+            (c.id.clone(), c.pending_import, c.text.clone())
         };
-        let Ok(info) = self.engine.post("/v1/rules/check", &body, Duration::from_secs(20)).await else { return };
+        if pending {
+            // Migration already checks the resulting YAML and saves its groups and warnings.
+            let _ = self.prepare_config(ops, &id).await;
+            return;
+        }
+        let Ok(info) = self.check_yaml(&text).await else { return };
         let r = self
             .commit(ops, |p| {
                 if let Some(c) = p.configs.iter_mut().find(|c| c.id == id && c.text == text) {

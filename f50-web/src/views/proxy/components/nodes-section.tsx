@@ -77,7 +77,7 @@ export function NodesSection({ profile }: { profile: Profile }) {
   });
 
   const rows = (nodes: ProxyNode[]) => (
-    <div className="divide-y md:grid md:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] md:gap-2.5 md:divide-y-0">
+    <div className="divide-y md:grid md:grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] md:gap-2 md:divide-y-0">
       {nodes.map((n) => (
         <NodeRow
           key={n.id}
@@ -101,7 +101,7 @@ export function NodesSection({ profile }: { profile: Profile }) {
   return (
     <section
       aria-label={t("proxy.nodes.title")}
-      className="flex flex-col gap-3 md:gap-6"
+      className="flex flex-col gap-2.5 md:gap-3.5"
     >
       {profile.subscriptions.map((s) => (
         <NodeGroup
@@ -189,7 +189,7 @@ function TestButton({
   return (
     <Button
       variant="ghost"
-      size="icon-sm"
+      size="icon-xs"
       aria-label={label}
       title={label}
       disabled={busy}
@@ -197,7 +197,7 @@ function TestButton({
       onClick={onClick}
       className={cn(ACTION, busy && "text-primary")}
     >
-      <ZapIcon className={cn(busy && "animate-pulse")} />
+      <ZapIcon className={cn("size-3.5", busy && "animate-pulse")} />
     </Button>
   );
 }
@@ -207,7 +207,7 @@ function UpdateButton({ sub }: { sub: Subscription }) {
   return (
     <Button
       variant="ghost"
-      size="icon-sm"
+      size="icon-xs"
       aria-label={t("proxy.sub.update", { name: subscriptionTitle(sub) })}
       title={t("proxy.sub.updateShort")}
       disabled={update.isPending}
@@ -215,7 +215,9 @@ function UpdateButton({ sub }: { sub: Subscription }) {
       onClick={() => update.mutate(sub.id)}
       className={cn(ACTION, update.isPending && "text-primary")}
     >
-      <RefreshCwIcon className={cn(update.isPending && "animate-spin")} />
+      <RefreshCwIcon
+        className={cn("size-3.5", update.isPending && "animate-spin")}
+      />
     </Button>
   );
 }

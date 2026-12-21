@@ -10,15 +10,17 @@ const FLAGS = import.meta.glob<string>("../assets/flags/*.svg", {
 });
 const flagUrl = (code: string) => FLAGS[`../assets/flags/${code}.svg`];
 
-/** The node's country flag, read from its name; a globe when the name says nothing. */
+/** The node's country flag, preferring an explicit ISO code (e.g. egress lookup) over its name. */
 export function NodeFlag({
   name,
+  country,
   className,
 }: {
   name: string;
+  country?: string;
   className?: string;
 }) {
-  const code = countryOf(name);
+  const code = country?.trim().toUpperCase() || countryOf(name);
   const url = code ? flagUrl(code) : undefined;
   return (
     <span

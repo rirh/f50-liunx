@@ -14,7 +14,7 @@ use serde_json::json;
 
 use crate::Proxy;
 use crate::ops::{SetChange, SettingsChange};
-use crate::profile::{LOG_LEVELS, Routing};
+use crate::profile::{LOG_LEVELS, MAX_RULE_CHARS, Routing};
 
 const URL: Rule = Rule::Word { re: r"https?://[!-~]{1,2040}", max: 2048 };
 const NAME: Rule = Rule::Text { max_bytes: 192, max_chars: 64 };
@@ -33,6 +33,7 @@ const SET: &[Field] = &[
 ];
 const SETTINGS_SET: &[Field] = &[
     Field::opt("intercept_router", Rule::Bool),
+    Field::opt("youtube_tcp", Rule::Bool),
     Field::opt("bypass_macs", Rule::Word { re: r"[0-9A-Fa-f:, -]{0,1600}", max: 1600 }),
     Field::opt("probe_url", URL),
     Field::opt("subscription_refresh_hours", Rule::Int { min: 0, max: 168 }),
@@ -61,15 +62,27 @@ const NODE_DELETE: &[Field] = &[Field::req("id", Rule::Word { re: r"L[0-9]{1,6}"
 const PROBE: &[Field] = &[Field::req("id", NODE_ID), Field::opt("method", Rule::Enum(&["url", "tcp", "icmp"]))];
 const GROUP_SELECT: &[Field] = &[Field::req("group", NODE_NAME), Field::req("node", NODE_NAME)];
 const GROUP_TEST: &[Field] = &[Field::req("group", NODE_NAME)];
+const RULE_TEXT: Rule = Rule::Body { max_chars: MAX_RULE_CHARS };
 const CONFIG_SAVE: &[Field] = &[
     Field::opt("id", CONFIG_ID),
     Field::req("name", NAME),
-    Field::req("text", Rule::Body { max_chars: 256_000 }),
-    Field::opt("url", Rule::Word { re: r"|https?://[!-~]{1,2040}", max: 2048 }),
+    Field::secret("text", RULE_TEXT, true),
+    Field::secret("url", Rule::Word { re: r"|https?://[!-~]{1,2040}", max: 2048 }, false),
 ];
 const CONFIG_DELETE: &[Field] = &[Field::req("id", CONFIG_ID)];
-const CONFIG_FETCH: &[Field] = &[Field::req("url", URL)];
-const RULES_CHECK: &[Field] = &[Field::req("text", Rule::Body { max_chars: 256_000 })];
+const CONFIG_IMPORT: &[Field] = &[
+    Field::secret("text", RULE_TEXT, false),
+    Field::secret("url", URL, false),
+    Field::opt("default_outbound", NODE_NAME),
+];
+const CONFIG_FETCH: &[Field] = &[Field::secret("url", URL, true)];
+const RULES_CHECK: &[Field] = &[Field::secret("text", RULE_TEXT, true)];
+const RULES_EXPLAIN: &[Field] = &[
+    Field::secret("text", RULE_TEXT, true),
+    Field::secret("target", Rule::Text { max_bytes: 8192, max_chars: 2048 }, true),
+    Field::secret("user_agent", Rule::Text { max_bytes: 16384, max_chars: 4096 }, false),
+    Field::opt("id", CONFIG_ID),
+];
 const CONN_CLOSE: &[Field] = &[Field::req("id", Rule::Int { min: 0, max: 9_007_199_254_740_991 })];
 const LOGS: &[Field] = &[
     Field::opt("epoch", Rule::Word { re: r"[0-9a-z]{0,32}", max: 32 }),
@@ -113,7 +126,7 @@ pub(crate) fn object(proxy: &Proxy) -> Object {
         Write,
         &[],
         "The whole profile: subscriptions, nodes, configs and settings.",
-        |x, _| async move { Ok(x.profile_view()) },
+        |x, _| async move { Ok(x.config_profile().await) },
     );
     let b = m(
         b,
@@ -142,6 +155,7 @@ pub(crate) fn object(proxy: &Proxy) -> Object {
         |x, p| async move {
             let c = SettingsChange {
                 intercept_router: p.bool("intercept_router"),
+                youtube_tcp: p.bool("youtube_tcp"),
                 bypass_macs: s(&p, "bypass_macs"),
                 probe_url: s(&p, "probe_url"),
                 subscription_refresh_hours: p.int("subscription_refresh_hours").and_then(|h| u32::try_from(h).ok()),
@@ -270,7 +284,7 @@ pub(crate) fn object(proxy: &Proxy) -> Object {
         "config_save",
         Write,
         CONFIG_SAVE,
-        "Saves a rule config (no id: a new one) once its rules check.",
+        "Checks and saves a One Node YAML config (no id: a new one).",
         |x, p| async move { x.config_save(s(&p, "id"), p.need_str("name")?, p.need_str("text")?, p.str("url")).await },
     );
     let b = m(
@@ -285,11 +299,20 @@ pub(crate) fn object(proxy: &Proxy) -> Object {
     let b = m(
         b,
         proxy,
+        "config_import",
+        Write,
+        CONFIG_IMPORT,
+        "Converts one rule source (text or URL) to One Node YAML: {text}.",
+        |x, p| async move { x.config_import(p.str("text"), p.str("url"), p.str("default_outbound")).await },
+    );
+    let b = m(
+        b,
+        proxy,
         "config_fetch",
         Write,
         CONFIG_FETCH,
-        "Downloads a rule config's text from its link.",
-        |x, p| async move { x.config_fetch(p.need_str("url")?).await },
+        "Imports a rule config from its link as One Node YAML: {text}.",
+        |x, p| async move { x.config_import(None, Some(p.need_str("url")?), None).await },
     );
     let b = m(
         b,
@@ -297,8 +320,28 @@ pub(crate) fn object(proxy: &Proxy) -> Object {
         "rules_check",
         Write,
         RULES_CHECK,
-        "Checks a route document: counts, groups and warnings, or the first error.",
+        "Checks One Node YAML: counts, groups and warnings, or the first error.",
         |x, p| async move { x.rules_check(p.need_str("text")?).await },
+    );
+    let b = m(
+        b,
+        proxy,
+        "rules_explain",
+        Write,
+        RULES_EXPLAIN,
+        "Explains the matching rule and outbound for a YAML draft without contacting the target.",
+        |x, p| async move {
+            x.rules_explain(p.need_str("text")?, p.need_str("target")?, p.str("user_agent"), p.str("id")).await
+        },
+    );
+    let b = m(
+        b,
+        proxy,
+        "egress",
+        Write,
+        &[],
+        "The active exit's public IP, location and IPWhere purity.",
+        |x, _| async move { x.egress().await },
     );
     let b = m(
         b,

@@ -19,8 +19,6 @@ use crate::service::{Phase, SHORT};
 use crate::supervisor::fail_closed_down;
 
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(15);
-const RULES_TIMEOUT: Duration = Duration::from_secs(20);
-const FETCH_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// `set`'s fields.
 #[derive(Debug, Default)]
@@ -35,6 +33,7 @@ pub(crate) struct SetChange {
 #[derive(Debug, Default)]
 pub(crate) struct SettingsChange {
     pub intercept_router: Option<bool>,
+    pub youtube_tcp: Option<bool>,
     pub bypass_macs: Option<String>,
     pub probe_url: Option<String>,
     pub subscription_refresh_hours: Option<u32>,
@@ -66,8 +65,16 @@ fn clean_name(s: Option<&str>) -> Option<String> {
 impl Proxy {
     pub(crate) async fn set(&self, c: SetChange) -> Result<Value> {
         let ops = self.inner.ops.lock().await;
+        let (was_enabled, routing, active) = {
+            let st = self.inner.lock();
+            (st.profile.enabled, st.profile.routing, st.profile.active_config.clone())
+        };
+        if let Some(id) = &c.active_config {
+            self.inner.prepare_config(&ops, id).await?;
+        } else if c.enabled.unwrap_or(was_enabled) && c.routing.as_deref().unwrap_or(routing.as_str()) == "rule" {
+            self.inner.prepare_config(&ops, &active).await?;
+        }
         let before = self.inner.fingerprint();
-        let was_enabled = self.inner.lock().profile.enabled;
         self.inner
             .commit(&ops, |p| {
                 if let Some(id) = &c.selected {
@@ -87,7 +94,7 @@ impl Proxy {
                 if let Some(on) = c.enabled {
                     p.enabled = on;
                 }
-                Ok(())
+                p.ensure_live_rules()
             })
             .await?;
         let enabled = self.inner.lock().profile.enabled;
@@ -105,6 +112,11 @@ impl Proxy {
         let macs = c.bypass_macs.as_deref().map(parse_macs).transpose()?;
         let ops = self.inner.ops.lock().await;
         let before = self.inner.fingerprint();
+        if c.youtube_tcp == Some(true)
+            && self.inner.engine_status(SHORT).await?["gateway_api"].as_u64().unwrap_or(0) < 1
+        {
+            return Err(Error::failed("YouTube TCP requires an updated f50-proxy engine"));
+        }
         let old_level = self.inner.lock().profile.settings.log_level.clone();
         let settings = self
             .inner
@@ -112,6 +124,9 @@ impl Proxy {
                 let s = &mut p.settings;
                 if let Some(v) = c.intercept_router {
                     s.intercept_router = v;
+                }
+                if let Some(v) = c.youtube_tcp {
+                    s.youtube_tcp = v;
                 }
                 if let Some(v) = macs {
                     s.bypass_macs = v;
@@ -303,11 +318,6 @@ impl Proxy {
         }
     }
 
-    pub(crate) async fn rules_check(&self, text: &str) -> Result<Value> {
-        let body = request::rules_check(&self.inner.profile(), text);
-        self.inner.engine.post("/v1/rules/check", &body, RULES_TIMEOUT).await
-    }
-
     /// Saves a config (`id` absent: a new one) once the engine has checked its rules.
     pub(crate) async fn config_save(
         &self,
@@ -319,10 +329,10 @@ impl Proxy {
         if id.as_deref() == Some(BUILTIN_ID) {
             return Err(Error::forbidden("the built-in config cannot be changed; save a copy under another name"));
         }
-        let info = self.rules_check(text).await?;
+        let (text, info) = self.inner.validate_editor_yaml(text).await?;
         let ops = self.inner.ops.lock().await;
         let before = self.inner.fingerprint();
-        let (name, text, url) = (name.trim().to_owned(), text.to_owned(), url.map(str::trim).map(str::to_owned));
+        let (name, url) = (name.trim().to_owned(), url.map(str::trim).map(str::to_owned));
         let saved = self
             .inner
             .commit(&ops, move |p| {
@@ -343,11 +353,15 @@ impl Proxy {
                     },
                     updated_at: Some(f50_core::time::unix_now()),
                     builtin: false,
+                    pending_import: false,
                     info: Some(info),
                 };
                 match p.configs.iter_mut().find(|x| x.id == id) {
                     Some(slot) => *slot = c.clone(),
                     None => p.configs.push(c.clone()),
+                }
+                if id == p.active_config {
+                    p.ensure_live_rules()?;
                 }
                 Ok(c)
             })
@@ -383,11 +397,9 @@ impl Proxy {
         Ok(self.profile_view())
     }
 
-    /// A config's text from its link (through the running node when there is one).
-    pub(crate) async fn config_fetch(&self, url: &str) -> Result<Value> {
-        let data = self.inner.engine.post("/v1/rules/fetch", &json!({ "url": url }), FETCH_TIMEOUT).await?;
-        let text = data["text"].as_str().ok_or_else(|| Error::failed("the link returned no config"))?;
-        Ok(json!({ "text": text }))
+    /// Measures the active exit's public IP, location and IPWhere purity through the running proxy.
+    pub(crate) async fn egress(&self) -> Result<Value> {
+        self.inner.engine.get("/v1/egress-ip?view=profile&quality=1", Duration::from_secs(12)).await
     }
 
     pub(crate) async fn connections(&self) -> Result<Value> {

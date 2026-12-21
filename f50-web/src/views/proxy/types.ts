@@ -101,18 +101,33 @@ export interface RulesInfo {
   warnings: string[] | null;
 }
 
+/** Device-side routing preview. It never opens a connection to the supplied target. */
+export interface RuleExplanation {
+  target: string;
+  source: "builtin" | "rule" | "app" | "final";
+  label: string;
+  outbound: string;
+  port: number;
+  network: string;
+  group?: RouteGroupInfo;
+  needs_dns: boolean;
+  warnings: string[] | null;
+}
+
 export interface Config {
   id: string;
   name: string;
-  /** The route document JSON (`{groups, apps, rules, rule_set, final}`). */
+  /** The normalized One Node YAML document, independent of its import source. */
   text: string;
   url: string | null;
   updated_at: number | null;
   builtin: boolean;
+  pending_import?: boolean;
   info: RulesInfo | null;
 }
 
 export interface ProxySettings {
+  youtube_tcp?: boolean;
   intercept_router: boolean;
   bypass_macs: string[];
   probe_url: string;
@@ -154,13 +169,54 @@ export interface GroupStatus {
 export interface Health {
   online: boolean;
   node_ok: boolean;
+  recovering?: boolean;
   delay_ms?: number;
   /** Unix ms. */
   since: number;
   error?: string;
 }
 
+export interface IPScore {
+  score: number | null;
+  label: string;
+}
+
+/** Live exit measurement from `f50.proxy egress` (One Node `/v1/egress-ip?view=profile&quality=1`). */
+export interface EgressProfile {
+  ip: string;
+  version: number;
+  location?: {
+    country_code?: string;
+    country?: string;
+    region?: string;
+    city?: string;
+  };
+  network?: {
+    asn?: number | null;
+    organization?: string;
+    isp?: string;
+    type?: "residential" | "datacenter" | "education" | "public" | "unknown";
+    native?: boolean | null;
+  };
+  purity?: number | null;
+  risk?: IPScore | null;
+  reputation?: IPScore | null;
+  flags?: Partial<
+    Record<"vpn" | "proxy" | "tor" | "abuse", boolean | null>
+  > | null;
+  checked_at: string;
+}
+
+export interface GatewayStats {
+  queue_drops: number | null;
+  budget_drops: number | null;
+  flow_drops: number | null;
+  youtube_tcp: boolean | null;
+  quic_blocks: number | null;
+}
+
 export interface ProxyStatus {
+  gateway?: GatewayStats | null;
   enabled: boolean;
   state: ProxyState;
   error: string | null;
@@ -182,6 +238,9 @@ export interface ProxyStatus {
 }
 
 export interface Conn {
+  error?: string;
+  failure_stage?: string;
+  rule?: string;
   id: number;
   /** Unix ms. */
   start: number;
@@ -232,6 +291,7 @@ export interface SetArgs {
 }
 
 export interface SettingsArgs {
+  youtube_tcp?: boolean;
   intercept_router?: boolean;
   /** Comma list, may be empty. */
   bypass_macs?: string;

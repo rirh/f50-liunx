@@ -3,8 +3,13 @@
  * Loaded only when `import.meta.env.DEV` and `VITE_PROXY_MOCK=1` (see `api.ts`); a production build never imports it.
  * State lives in memory and resets on reload.
  */
+import { t } from "@/i18n";
+import defaultYaml from "../../../../f50d/crates/f50-proxy/src/default.yaml?raw";
 import { ApiError } from "@/lib/ubus";
 import { parseLink } from "./lib/node-form";
+import { formatDoc, parseYamlDoc, type RouteDoc } from "./lib/route-doc";
+import { testRouteDoc } from "./lib/shadowrocket";
+import { parse as parseLines } from "./lib/rules-text";
 import type {
   Config,
   Conn,
@@ -136,53 +141,43 @@ let profile: Profile = {
     {
       id: "default",
       name: "默认规则",
-      text: "",
+      text: defaultYaml,
       url: null,
       updated_at: null,
       builtin: true,
-      info: {
-        final: "proxy",
-        groups: [],
-        source: 6,
-        rules: 6,
-        warnings: [],
-      },
+      info: info(defaultYaml),
     },
     {
       id: "c1",
       name: "流媒体走日本",
-      text: `${JSON.stringify(
-        {
-          groups: [
-            {
-              name: "日本",
-              type: "urltest",
-              filter: "(?i)日本|jp|tokyo",
-              interval: 600,
-            },
-            { name: "香港", type: "select", nodes: ["香港 01", "香港 02"] },
-          ],
-          apps: [
-            {
-              app: "openai",
-              outbound: "proxy",
-              match: { rule_set: ["geosite-openai"] },
-            },
-            {
-              app: "netflix",
-              outbound: "日本",
-              match: { rule_set: ["geosite-netflix"] },
-            },
-          ],
-          rules: [
-            { domain_suffix: ["corp.example.com"], outbound: "direct" },
-            { domain_keyword: ["adservice"], action: "reject" },
-          ],
-          final: "香港",
-        },
-        null,
-        2,
-      )}\n`,
+      text: formatDoc({
+        groups: [
+          {
+            name: "日本",
+            type: "urltest",
+            filter: "(?i)日本|jp|tokyo",
+            interval: 600,
+          },
+          { name: "香港", type: "select", nodes: ["香港 01", "香港 02"] },
+        ],
+        apps: [
+          {
+            app: "openai",
+            outbound: "proxy",
+            match: { rule_set: ["geosite-openai"] },
+          },
+          {
+            app: "netflix",
+            outbound: "日本",
+            match: { rule_set: ["geosite-netflix"] },
+          },
+        ],
+        rules: [
+          { domain_suffix: ["corp.example.com"], outbound: "direct" },
+          { domain_keyword: ["adservice"], action: "reject" },
+        ],
+        final: "香港",
+      }),
       url: null,
       updated_at: now() - 86400,
       builtin: false,
@@ -199,6 +194,7 @@ let profile: Profile = {
   group_selections: { c1: { 香港: "香港 02" } },
   settings: {
     intercept_router: true,
+    youtube_tcp: false,
     bypass_macs: ["aa:bb:cc:dd:ee:ff"],
     probe_url: "http://www.gstatic.com/generate_204",
     subscription_refresh_hours: 12,
@@ -265,6 +261,15 @@ function status(): ProxyStatus {
     down: running ? down : 0,
     mem: 38 * 2 ** 20,
     engine: "0.1.0",
+    gateway: running
+      ? {
+          queue_drops: 0,
+          budget_drops: 0,
+          flow_drops: 0,
+          youtube_tcp: Boolean(profile.settings.youtube_tcp),
+          quic_blocks: 0,
+        }
+      : null,
     intercept_router: profile.settings.intercept_router,
     fail_closed: profile.settings.fail_closed ?? false,
     blocked: false,
@@ -358,26 +363,55 @@ export async function mockJob<T>(id: string): Promise<T> {
   return run() as T;
 }
 
-const info = (text: string): RulesInfo => {
-  let rules = 0;
-  try {
-    const doc = JSON.parse(text || "{}") as {
-      rules?: unknown[];
-      apps?: unknown[];
-      final?: string;
-    };
-    rules = (doc.rules?.length ?? 0) + (doc.apps?.length ?? 0);
-    return {
-      final: doc.final ?? "proxy",
-      groups: [],
-      source: rules,
-      rules,
-      warnings: [],
-    };
-  } catch {
-    throw new ApiError("bad-value", "rules: invalid JSON", "text", true);
+function info(text: string): RulesInfo {
+  const parsed = parseYamlDoc(text);
+  if (!parsed.ok) throw new ApiError("bad-value", parsed.reason, "text", true);
+  const { doc } = parsed;
+  const rules = (doc.rules?.filter((rule) => (rule as { action?: string }).action !== "resolve").length ?? 0) + (doc.apps?.length ?? 0);
+  return {
+    final: doc.final ?? "proxy",
+    groups: [],
+    source: rules,
+    rules,
+    warnings: doc.import_warnings ?? [],
+  };
+}
+
+// Minimal device-free fixtures for the import UI. No remote requests in mock mode.
+function mockImport(input: string, target = "proxy"): string {
+  const raw = input.trim();
+  if (parseYamlDoc(raw).ok) return input;
+  if (/^\s*(?:\[\s*Rule\s*\]|[A-Z-]+,)/im.test(raw)) {
+    const list = (raw.split(/^\s*\[Rule\]\s*$/im).at(-1) ?? "")
+      .split(/^\s*\[/m)[0]
+      .replace(/^([A-Z-]+,[^,\n]+)(?:,no-resolve)?$/gim, (line, match: string) =>
+        /^(?:FINAL|MATCH),/i.test(line) ? line : `${match},${target}`,
+      );
+    const parsed = parseLines(list);
+    if (parsed.errors.length || (!parsed.rules.length && !parsed.final))
+      throw new ApiError("bad-value", "Invalid mock rules", "text", true);
+    return formatDoc({
+      rules_only: true,
+      rules: parsed.rules.map((item) => item.rule),
+      final: parsed.final ?? "proxy",
+    });
   }
-};
+  const source = JSON.parse(raw);
+  const doc: RouteDoc = Array.isArray(source)
+    ? { rules: source }
+    : source.route ?? (source.action || source.outbound ? { rules: [source] } : source);
+  if (!doc.rules && !doc.final) throw new ApiError("bad-value", "Missing rules");
+  delete doc.version;
+  return formatDoc({
+    rules_only: true,
+    final: "proxy",
+    ...doc,
+    rules: doc.rules?.map((item) => {
+      const rule = item as Record<string, unknown>;
+      return rule.action || rule.outbound ? rule : { ...rule, outbound: target };
+    }),
+  });
+}
 
 export async function mockCall<T>(
   method: string,
@@ -623,12 +657,66 @@ export async function mockCall<T>(
             profile.active_config === a.id ? "default" : profile.active_config,
         };
         return structuredClone(profile);
+      case "config_import":
       case "config_fetch":
         return {
-          text: `${JSON.stringify({ rules: [{ domain_suffix: ["example.org"], outbound: "direct" }], final: "proxy" }, null, 2)}\n`,
+          text: mockImport(
+            a.url ? "DOMAIN-SUFFIX,example.org,DIRECT" : a.text,
+            a.default_outbound || "proxy",
+          ),
         };
+      case "rules_explain": {
+        const parsed = parseYamlDoc(a.text);
+        if (!parsed.ok) throw new ApiError("bad-value", parsed.reason);
+        if (/\b(?:ip_asn|user_agent)\b/.test(a.text))
+          throw new ApiError("failed", t("proxy.rules.testDialog.requiresDevice"));
+        return {
+          ...testRouteDoc(parsed.doc, a.target),
+          needs_dns: false,
+          warnings: [],
+        };
+      }
       case "rules_check":
         return info(a.text);
+      case "egress":
+        if (!profile.enabled) throw new ApiError("failed", "proxy is off");
+        return {
+          ip: profile.routing === "direct" ? "113.87.160.12" : "69.63.210.90",
+          version: 4,
+          location:
+            profile.routing === "direct"
+              ? {
+                  country_code: "CN",
+                  country: "China",
+                  region: "Guangdong",
+                  city: "Shenzhen",
+                }
+              : {
+                  country_code: "US",
+                  country: "United States",
+                  region: "California",
+                  city: "Los Angeles",
+                },
+          network:
+            profile.routing === "direct"
+              ? {
+                  asn: 4134,
+                  organization: "Chinanet",
+                  isp: "China Telecom",
+                  type: "residential",
+                  native: true,
+                }
+              : {
+                  asn: 906,
+                  organization: "DMIT Cloud Services",
+                  isp: "DMIT Cloud Services",
+                  type: "datacenter",
+                  native: true,
+                },
+          purity: profile.routing === "direct" ? 91 : 76,
+          flags: { vpn: false, proxy: false, tor: false, abuse: false },
+          checked_at: new Date().toISOString(),
+        };
       case "connections":
         tickConnections();
         return {

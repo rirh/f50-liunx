@@ -22,6 +22,10 @@ start_service() {
 		--cache-dir "$DIR/rulesets" --probe-limit 3 \
 		--local-socks-listen 0.0.0.0 --local-socks-mark 255
 	procd_set_param respawn 3600 5 0
+	# Transparent proxying holds two sockets per flow (LAN client + upstream); raise
+	# the open-file ceiling above the 4096 default so bursty P2P/browser traffic
+	# does not exhaust descriptors on the 1.5 GB F50.
+	procd_set_param limits nofile="16384 16384"
 	# --info-stdout: status and notes on stdout (daemon.info), trouble on stderr (daemon.err); --cache-dir keeps the
 	# rule catalogue's sets across boots; --probe-limit: at most 3 concurrent delay tests at once;
 	# --local-socks-*: the nodes' 本地 SOCKS5 ports listen on every address (fw4 rejects WAN input, so only the LAN

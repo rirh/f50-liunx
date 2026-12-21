@@ -5524,7 +5524,7 @@
     },
     "/f50.proxy/config_fetch": {
       "post": {
-        "description": "Downloads a rule config's text from its link.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.proxy` `config_fetch`.",
+        "description": "Imports a rule config from its link as One Node YAML: {text}.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.proxy` `config_fetch`.",
         "operationId": "proxy.config_fetch",
         "requestBody": {
           "content": {
@@ -5535,7 +5535,9 @@
                   "url": {
                     "maxLength": 2048,
                     "pattern": "^(?:https?://[!-~]{1,2040})$",
-                    "type": "string"
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-secret": true
                   }
                 },
                 "required": [
@@ -5579,7 +5581,7 @@
             "description": "f50d's envelope: `ok` with `data`, or `ok: false` with a code (always HTTP 200; ubus itself only fails for a session or a missing object, as JSON-RPC errors)."
           }
         },
-        "summary": "Downloads a rule config's text from its link",
+        "summary": "Imports a rule config from its link as One Node YAML: {text}",
         "tags": [
           "f50.proxy"
         ],
@@ -5591,9 +5593,91 @@
         }
       }
     },
+    "/f50.proxy/config_import": {
+      "post": {
+        "description": "Converts one rule source (text or URL) to One Node YAML: {text}.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.proxy` `config_import`.",
+        "operationId": "proxy.config_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "default_outbound": {
+                    "description": "One line of UTF-8 text, no control characters.",
+                    "maxLength": 256,
+                    "type": "string",
+                    "x-max-bytes": 768
+                  },
+                  "text": {
+                    "description": "Text; newlines and tabs allowed.",
+                    "maxLength": 256000,
+                    "minLength": 1,
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-secret": true
+                  },
+                  "url": {
+                    "maxLength": 2048,
+                    "pattern": "^(?:https?://[!-~]{1,2040})$",
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-secret": true
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
+                          "description": "Not sampled: see the method's description."
+                        },
+                        "ok": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "ok",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Failure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "f50d's envelope: `ok` with `data`, or `ok: false` with a code (always HTTP 200; ubus itself only fails for a session or a missing object, as JSON-RPC errors)."
+          }
+        },
+        "summary": "Converts one rule source (text or URL) to One Node YAML: {text}",
+        "tags": [
+          "f50.proxy"
+        ],
+        "x-ubus": {
+          "access": "write",
+          "job": false,
+          "method": "config_import",
+          "object": "f50.proxy"
+        }
+      }
+    },
     "/f50.proxy/config_save": {
       "post": {
-        "description": "Saves a rule config (no id: a new one) once its rules check.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.proxy` `config_save`.",
+        "description": "Checks and saves a One Node YAML config (no id: a new one).\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.proxy` `config_save`.",
         "operationId": "proxy.config_save",
         "requestBody": {
           "content": {
@@ -5616,12 +5700,16 @@
                     "description": "Text; newlines and tabs allowed.",
                     "maxLength": 256000,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-secret": true
                   },
                   "url": {
                     "maxLength": 2048,
                     "pattern": "^(?:|https?://[!-~]{1,2040})$",
-                    "type": "string"
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-secret": true
                   }
                 },
                 "required": [
@@ -5666,7 +5754,7 @@
             "description": "f50d's envelope: `ok` with `data`, or `ok: false` with a code (always HTTP 200; ubus itself only fails for a session or a missing object, as JSON-RPC errors)."
           }
         },
-        "summary": "Saves a rule config (no id: a new one) once its rules check",
+        "summary": "Checks and saves a One Node YAML config (no id: a new one)",
         "tags": [
           "f50.proxy"
         ],
@@ -6529,7 +6617,7 @@
     },
     "/f50.proxy/rules_check": {
       "post": {
-        "description": "Checks a route document: counts, groups and warnings, or the first error.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.proxy` `rules_check`.",
+        "description": "Checks One Node YAML: counts, groups and warnings, or the first error.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.proxy` `rules_check`.",
         "operationId": "proxy.rules_check",
         "requestBody": {
           "content": {
@@ -6541,7 +6629,9 @@
                     "description": "Text; newlines and tabs allowed.",
                     "maxLength": 256000,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-secret": true
                   }
                 },
                 "required": [
@@ -6585,7 +6675,7 @@
             "description": "f50d's envelope: `ok` with `data`, or `ok: false` with a code (always HTTP 200; ubus itself only fails for a session or a missing object, as JSON-RPC errors)."
           }
         },
-        "summary": "Checks a route document: counts, groups and warnings, or the first error",
+        "summary": "Checks One Node YAML: counts, groups and warnings, or the first error",
         "tags": [
           "f50.proxy"
         ],
@@ -6593,6 +6683,100 @@
           "access": "write",
           "job": false,
           "method": "rules_check",
+          "object": "f50.proxy"
+        }
+      }
+    },
+    "/f50.proxy/rules_explain": {
+      "post": {
+        "description": "Explains the matching rule and outbound for a YAML draft without contacting the target.\n\n**Access:** write (rpcd ACL group `f50-admin`). **ubus:** `f50.proxy` `rules_explain`.",
+        "operationId": "proxy.rules_explain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 8,
+                    "pattern": "^(?:default|c[0-9]{1,6})$",
+                    "type": "string"
+                  },
+                  "target": {
+                    "description": "One line of UTF-8 text, no control characters.",
+                    "maxLength": 2048,
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-max-bytes": 8192,
+                    "x-secret": true
+                  },
+                  "text": {
+                    "description": "Text; newlines and tabs allowed.",
+                    "maxLength": 256000,
+                    "minLength": 1,
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-secret": true
+                  },
+                  "user_agent": {
+                    "description": "One line of UTF-8 text, no control characters.",
+                    "maxLength": 4096,
+                    "type": "string",
+                    "writeOnly": true,
+                    "x-max-bytes": 16384,
+                    "x-secret": true
+                  }
+                },
+                "required": [
+                  "text",
+                  "target"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "data": {
+                          "description": "Not sampled: see the method's description."
+                        },
+                        "ok": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "ok",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Failure"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "f50d's envelope: `ok` with `data`, or `ok: false` with a code (always HTTP 200; ubus itself only fails for a session or a missing object, as JSON-RPC errors)."
+          }
+        },
+        "summary": "Explains the matching rule and outbound for a YAML draft without contacting the target",
+        "tags": [
+          "f50.proxy"
+        ],
+        "x-ubus": {
+          "access": "write",
+          "job": false,
+          "method": "rules_explain",
           "object": "f50.proxy"
         }
       }
@@ -6759,6 +6943,19 @@
                       {
                         "pattern": "^-?[0-9]+$",
                         "type": "string"
+                      }
+                    ]
+                  },
+                  "youtube_tcp": {
+                    "oneOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "enum": [
+                          0,
+                          1
+                        ]
                       }
                     ]
                   }

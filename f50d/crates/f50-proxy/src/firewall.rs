@@ -3,7 +3,7 @@
 //! - nftables: one table, `inet f50_proxy`, replaced whole and atomically (`delete table` and the definition in one
 //!   `nft -f` file under the run directory). `prerouting` sends what LAN clients (and the router's own traffic,
 //!   re-routed through `lo` with mark 1) open to the engine's tproxy inbound; `output` marks the router's own traffic
-//!   when `intercept_router`. The engine's own sockets carry mark 0xff and are never caught.
+//!   when `intercept_router`, otherwise only dnsmasq's upstream queries. Engine sockets bypass with mark 0xff.
 //! - Policy routing: packets with fwmark 1 are delivered locally (`ip rule fwmark 1 lookup 117 pref 1170`, `ip route
 //!   local default dev lo table 117`), IPv4 and IPv6. Table 117 and preference 1170 are used by nothing else in f50d
 //!   or the image's overlay (checked when this was written).
@@ -30,6 +30,10 @@ pub(crate) const RULE_PREF: u32 = 1170;
 const SHORT: Duration = Duration::from_secs(10);
 
 /// Never intercepted: private, loopback, link-local, multicast, CGNAT and reserved ranges.
+/// Gateway mode uses `compatible` DNS (protected real IPv4 answers rather than Fake-IP, because
+/// dnsmasq forwards queries from the router's own address while connections arrive from LAN
+/// clients), so the entire RFC 2544 benchmark range (`198.18.0.0/15`) stays bypassed. That also
+/// keeps stale or client-local Fake-IPs from being sent through the proxy node to time out.
 const BYPASS4: &[&str] = &[
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -138,17 +142,20 @@ pub(crate) fn ruleset(s: &Spec) -> String {
     );
     let _ = writeln!(t, "\t}}");
 
+    // LAN queries to the router stay with dnsmasq for local names and DHCP leases. Its upstream
+    // sockets are router-originated even when only LAN traffic is proxied.
+    let _ = writeln!(t, "\tchain output {{\n\t\ttype route hook output priority mangle; policy accept;");
+    let _ = writeln!(t, "\t\tmeta mark {mark:#x} return");
+    let source = if s.intercept_router { "" } else { "meta skuid \"dnsmasq\" " };
+    let _ = writeln!(t, "\t\t{source}{dns4} return");
+    let _ = writeln!(t, "\t\t{source}{dns6} return");
     if s.intercept_router {
-        let _ = writeln!(t, "\tchain output {{\n\t\ttype route hook output priority mangle; policy accept;");
-        let _ = writeln!(t, "\t\tmeta mark {mark:#x} return");
-        let _ = writeln!(t, "\t\t{dns4} return");
-        let _ = writeln!(t, "\t\t{dns6} return");
         for b in bypass {
             let _ = writeln!(t, "\t\t{b}");
         }
         let _ = writeln!(t, "\t\tmeta l4proto {{ tcp, udp }} meta mark set {FWMARK:#x}");
-        let _ = writeln!(t, "\t}}");
     }
+    let _ = writeln!(t, "\t}}");
     let _ = writeln!(t, "}}");
     t
 }
@@ -300,9 +307,11 @@ mod tests {
     #[test]
     fn ruleset_without_router_or_macs() {
         let t = ruleset(&Spec { intercept_router: false, bypass_macs: vec![], ..spec() });
-        assert!(!t.contains("chain output"));
-        assert!(!t.contains("hook output"));
+        let output = t.split_once("chain output").expect("dnsmasq output").1;
+        assert_eq!(output.matches("meta skuid \"dnsmasq\"").count(), 2);
+        assert!(!output.contains("meta l4proto { tcp, udp } meta mark set"));
         assert!(t.contains("set bypass_mac {\n\t\ttype ether_addr\n\t}"), "an empty set has no elements: {t}");
+        assert!(t.contains("198.18.0.0/15"), "gateway uses compatible DNS, so RFC 2544 stays bypassed: {t}");
         assert!(t.contains("chain prerouting"));
         assert_eq!(t.matches('{').count(), t.matches('}').count());
         assert_eq!(removal(), "table inet f50_proxy\ndelete table inet f50_proxy\n");

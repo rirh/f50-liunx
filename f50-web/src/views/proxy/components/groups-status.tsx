@@ -37,7 +37,7 @@ export function GroupsStatus({
   if (!groups.length) return null;
   return (
     <section aria-label={t("proxy.groups.title")}>
-      <div className="grid items-start gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+      <div className="grid items-start gap-2.5 lg:grid-cols-2 2xl:grid-cols-3">
         {groups.map((g) => (
           <GroupBox
             key={g.name}
@@ -94,7 +94,7 @@ function GroupBox({
       actions={
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon-xs"
           aria-label={t("proxy.groups.test", { name: group.name })}
           disabled={test.isPending}
           aria-busy={test.isPending}
@@ -104,7 +104,9 @@ function GroupBox({
             test.isPending && "text-primary",
           )}
         >
-          <ZapIcon className={cn(test.isPending && "animate-pulse")} />
+          <ZapIcon
+            className={cn("size-3.5", test.isPending && "animate-pulse")}
+          />
         </Button>
       }
     >
@@ -133,7 +135,7 @@ function GroupBox({
                 }
               }}
               className={cn(
-                "flex min-h-11 items-center gap-3 px-4 outline-none",
+                "flex min-h-8 items-center gap-2 px-3 py-1 outline-none",
                 pick && "focus-visible:bg-muted/60",
                 selected
                   ? "bg-primary/[0.07]"
@@ -141,17 +143,17 @@ function GroupBox({
               )}
             >
               {n.name === "block" ? (
-                <ShieldBanIcon className="size-4 shrink-0 text-destructive" />
+                <ShieldBanIcon className="size-3.5 shrink-0 text-destructive" />
               ) : n.name === "direct" ? (
-                <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
               ) : n.name === "proxy" ? (
-                <GlobeIcon className="size-4 shrink-0 text-primary" />
+                <GlobeIcon className="size-3.5 shrink-0 text-primary" />
               ) : (
-                <NodeFlag name={n.name} />
+                <NodeFlag name={n.name} className="h-3.5 w-5" />
               )}
               <span
                 className={cn(
-                  "min-w-0 flex-1 truncate text-sm",
+                  "min-w-0 flex-1 truncate text-[13px]",
                   selected && "font-medium text-primary",
                   n.name === "block" && "text-destructive",
                   !isBuiltin && !n.alive && "text-muted-foreground",
@@ -160,14 +162,14 @@ function GroupBox({
                 {isBuiltin ? outboundLabel(n.name) : plainName(n.name)}
               </span>
               {test.isPending ? (
-                <SweepShine className="text-xs">
+                <SweepShine className="text-[11px]">
                   {t("proxy.node.testing")}
                 </SweepShine>
               ) : (
                 text && (
                   <span
                     className={cn(
-                      "text-xs tabular-nums",
+                      "text-[11px] tabular-nums",
                       n.delay_ms === null || !n.alive
                         ? "text-destructive"
                         : latencyTone(n.delay_ms),

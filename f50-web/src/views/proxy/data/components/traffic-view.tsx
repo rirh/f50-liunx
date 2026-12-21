@@ -11,6 +11,7 @@ import { t } from "@/i18n";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ChevronRightIcon } from "lucide-react";
+import { ConnectionBreakdown, GatewayPerformance } from "./gateway-performance";
 import { TrafficChart } from "./traffic-chart";
 import { routingLabel } from "../../lib/configs";
 import {
@@ -73,33 +74,43 @@ export function TrafficView({ onConnections }: { onConnections: () => void }) {
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("proxy.data.traffic.title")}</CardTitle>
-          <CardDescription>{t("proxy.data.traffic.hint")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-4">
-            <Stat
-              label={t("proxy.data.traffic.down")}
-              dot="bg-primary"
-              rate={rate.down}
-              total={running ? s.down : 0}
-            />
-            <Stat
-              label={t("proxy.data.traffic.up")}
-              dot="bg-chart-3"
-              rate={rate.up}
-              total={running ? s.up : 0}
-            />
-          </div>
-          <TrafficChart rates={running ? rates : []} now={dataUpdatedAt} />
-          <p className="text-xs text-muted-foreground">
-            {running ? t("proxy.data.traffic.window") : t("proxy.state.off")}
-          </p>
-        </CardContent>
-      </Card>
-      <div className="flex flex-col gap-6">
+      <div className="flex min-w-0 flex-col gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("proxy.data.traffic.title")}</CardTitle>
+            <CardDescription>{t("proxy.data.traffic.hint")}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-4">
+              <Stat
+                label={t("proxy.data.traffic.down")}
+                dot="bg-primary"
+                rate={rate.down}
+                total={running ? s.down : 0}
+              />
+              <Stat
+                label={t("proxy.data.traffic.up")}
+                dot="bg-chart-3"
+                rate={rate.up}
+                total={running ? s.up : 0}
+              />
+            </div>
+            <TrafficChart rates={running ? rates : []} now={dataUpdatedAt} />
+            <p className="text-xs text-muted-foreground">
+              {running ? t("proxy.data.traffic.window") : t("proxy.state.off")}
+            </p>
+          </CardContent>
+        </Card>
+        {running && conns && (
+          <ConnectionBreakdown
+            snapshot={conns}
+            since={s.since}
+            reportsFailures={Boolean(s.gateway)}
+          />
+        )}
+      </div>
+      <div className="flex min-w-0 flex-col gap-6">
+        {running && <GatewayPerformance status={s} />}
         <Group title={t("proxy.data.run.title")}>
           <Row label={t("proxy.data.run.state")}>
             <span className="inline-flex items-center gap-1.5">

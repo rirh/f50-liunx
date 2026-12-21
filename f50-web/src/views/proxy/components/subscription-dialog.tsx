@@ -35,12 +35,12 @@ export function SubscriptionDialog({ sub }: { sub: Subscription }) {
     <>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-xs"
         aria-label={t("proxy.sub.edit", { name: subscriptionTitle(sub) })}
         className="text-muted-foreground hover:text-primary"
         onClick={() => onOpenChange(true)}
       >
-        <PencilIcon />
+        <PencilIcon className="size-3.5" />
       </Button>
       <FormDialog
         open={open}

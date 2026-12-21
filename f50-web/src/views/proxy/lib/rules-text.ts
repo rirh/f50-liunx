@@ -54,6 +54,7 @@ const ADDRESS_FIELDS = [
   "domain_keyword",
   "domain_regex",
   "ip_cidr",
+  "ip_asn",
   "ip_is_private",
   "rule_set",
 ];
@@ -177,11 +178,31 @@ function not(match: Match): Match {
   return { ...match, invert: !match.invert };
 }
 
+function parseAsn(value: unknown): number | undefined {
+  if (typeof value !== "number" && typeof value !== "string") return;
+  const digits = String(value).trim().replace(/^AS/i, "");
+  const n = Number(digits);
+  if (/^\d+$/.test(digits) && n > 0 && n <= 0xffffffff) return n;
+}
+
+function validUserAgent(value: string): boolean {
+  return !!value.trim() && !/[\0\r\n]/.test(value) &&
+    new TextEncoder().encode(value.trim()).byteLength <= 512;
+}
+
 function simpleCondition(type: string, value: string): Match {
   if (!value) throw new LineError(t("proxy.rulesText.noValue", { type }));
   const field = SIMPLE_TYPES[type];
   if (field) return { [field]: [value] };
   switch (type) {
+    case "IP-ASN": {
+      const number = parseAsn(value);
+      if (!number) throw new LineError(t("proxy.rulesText.badAsn"));
+      return { ip_asn: [number] };
+    }
+    case "USER-AGENT":
+      if (!validUserAgent(value)) throw new LineError(t("proxy.rulesText.badUserAgent"));
+      return { user_agent: [value] };
     case "GEOSITE":
       return { rule_set: [`geosite-${value.toLowerCase()}`] };
     case "GEOIP":
@@ -458,6 +479,8 @@ const FORMAT_FIELDS = new Set([
   "domain_keyword",
   "domain_regex",
   "ip_cidr",
+  "ip_asn",
+  "user_agent",
   "rule_set",
   "port",
   "port_range",
@@ -535,6 +558,11 @@ function toCond(match: Match): Cond | undefined {
         noResolve: true,
       });
     }
+    for (const value of list(match.ip_asn)) {
+      const number = parseAsn(value);
+      if (!number) return undefined;
+      address.push({ kind: "IP-ASN", payload: String(number), noResolve: true });
+    }
     const tags = strings(match.rule_set);
     if (!tags) return undefined;
     for (const tag of tags) {
@@ -572,7 +600,21 @@ function toCond(match: Match): Cond | undefined {
       kind: "NETWORK",
       payload: value.toUpperCase(),
     }));
-    const groups = [address, ports, network]
+    // User-Agent is independent of the destination. A literal pair of
+    // parentheses in a browser User-Agent is safe when balanced.
+    const agents = strings(match.user_agent);
+    if (!agents) return undefined;
+    const ua: Cond[] = [];
+    for (const value of agents) {
+      if (!validUserAgent(value) || /,|\s(?:#|;|\/\/)/.test(value)) return undefined;
+      try {
+        if (splitTop(value).length !== 1) return undefined;
+      } catch {
+        return undefined;
+      }
+      ua.push({ kind: "USER-AGENT", payload: value.trim() });
+    }
+    const groups = [address, ua, ports, network]
       .filter((group) => group.length > 0)
       .map((group) => join("OR", group));
     if (groups.length === 0) return undefined;
@@ -638,6 +680,33 @@ function isAddressOnly(rule: RuleJSON) {
     !match.invert &&
     fieldsOf(match).every((key) => ADDRESS_FIELDS.includes(key))
   );
+}
+
+/** Shadowrocket resolves at the first IP rule without no-resolve. The
+ * importer materializes that boundary as an unconditional resolve action. */
+export function formatShadowrocket(rules: RuleJSON[]): string {
+  const blocks = rules.map((rule) => {
+    // Separate lines preserve alternatives without requiring logical OR.
+    if (Array.isArray(rule.user_agent) && rule.user_agent.length > 1 &&
+        Object.keys(stripTarget(rule)).length === 1) {
+      return rule.user_agent.flatMap((value) =>
+        ruleLines({ ...rule, user_agent: [value] }),
+      );
+    }
+    return ruleLines(rule);
+  });
+  for (let i = 0; i + 1 < rules.length; i++) {
+    if (rules[i].action !== "resolve" || Object.keys(rules[i]).length !== 1)
+      continue;
+    const next = blocks[i + 1];
+    const firstIp = next.findIndex((line) =>
+      /^(?:IP-ASN|IP-CIDR6?|GEOIP),.*?,no-resolve$/.test(line),
+    );
+    if (firstIp < 0) continue;
+    blocks[i] = [];
+    next[firstIp] = next[firstIp].replace(/,no-resolve$/, "");
+  }
+  return blocks.filter((rows) => rows.length).map((rows) => rows.join("\n")).join("\n\n");
 }
 
 export function format(rules: TextRule[], final?: string): string {

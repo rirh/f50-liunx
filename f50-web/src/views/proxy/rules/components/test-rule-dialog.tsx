@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { ResponsiveDialog } from "@/components/f50/form-dialog";
+import { PendingButton } from "@/components/f50/pending-button";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
+import { errorMessage } from "@/lib/format";
 import { SearchIcon } from "lucide-react";
-import { groupTypeLabel, type RouteDoc } from "../../lib/route-doc";
-import { type RuleTestResult, testRouteDoc } from "../../lib/shadowrocket";
+import { explainRules } from "../../api";
+import { groupTypeLabel } from "../../lib/route-doc";
+import type { RuleExplanation } from "../../types";
 import { outboundLabel } from "../outbound";
 
 const SOURCE_LABEL_KEY = {
@@ -17,52 +20,110 @@ const SOURCE_LABEL_KEY = {
 } as const;
 
 export function TestRuleDialog({
-  open,
   onOpenChange,
-  doc,
+  configId,
+  text,
 }: {
-  open: boolean;
   onOpenChange: (open: boolean) => void;
-  doc: RouteDoc;
+  configId: string;
+  text: string;
 }) {
   const [query, setQuery] = useState("");
-  const [result, setResult] = useState<RuleTestResult | null>(null);
+  const [agent, setAgent] = useState("");
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<RuleExplanation>();
+  const [error, setError] = useState("");
+  const usesAgent = text.includes("user_agent");
 
-  const run = () => {
-    const trimmed = query.trim();
-    if (!trimmed) return;
-    setResult(testRouteDoc(doc, trimmed));
+  const reset = () => {
+    setResult(undefined);
+    setError("");
+  };
+
+  const run = async () => {
+    if (!query.trim() || pending) return;
+    reset();
+    setPending(true);
+    try {
+      const data = await explainRules({
+        id: configId,
+        text,
+        target: query.trim(),
+        ...(usesAgent && agent.trim() ? { user_agent: agent.trim() } : {}),
+      });
+      setResult(data);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPending(false);
+    }
   };
 
   return (
     <ResponsiveDialog
-      open={open}
+      open
       onOpenChange={onOpenChange}
       title={t("proxy.rules.testDialog.title")}
+      description={t("proxy.rules.testDialog.hint")}
       size="md"
     >
       <div className="flex flex-col gap-4">
         <form
-          className="flex gap-2"
+          className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            run();
+            void run();
           }}
         >
-          <Input
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("proxy.rules.testDialog.placeholder")}
-            spellCheck={false}
-            autoCapitalize="off"
-            className="font-mono text-xs"
-          />
-          <Button type="submit" size="sm" disabled={!query.trim()}>
-            <SearchIcon data-icon="inline-start" />
-            {t("proxy.rules.testDialog.run")}
-          </Button>
+          <div className="flex gap-2">
+            <Input
+              autoFocus
+              disabled={pending}
+              maxLength={2048}
+              value={query}
+              onChange={(e) => {
+                reset();
+                setQuery(e.target.value);
+              }}
+              aria-label={t("proxy.rules.testDialog.placeholder")}
+              placeholder={t("proxy.rules.testDialog.placeholder")}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              className="font-mono text-xs"
+            />
+            <PendingButton type="submit" size="sm" pending={pending} disabled={!query.trim()}>
+              <SearchIcon data-icon="inline-start" />
+              {t("proxy.rules.testDialog.run")}
+            </PendingButton>
+          </div>
+          {usesAgent && (
+            <Field>
+              <FieldLabel htmlFor="rule-user-agent">
+                {t("proxy.rules.testDialog.userAgent")}
+              </FieldLabel>
+              <Input
+                id="rule-user-agent"
+                disabled={pending}
+                value={agent}
+                maxLength={4096}
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder="Line/14.0"
+                className="font-mono text-xs"
+                onChange={(e) => {
+                  reset();
+                  setAgent(e.target.value);
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t("proxy.rules.testDialog.userAgentHint")}
+              </p>
+            </Field>
+          )}
         </form>
+        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
 
         {result && (
           <div className="flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3.5 text-sm">
@@ -70,8 +131,7 @@ export function TestRuleDialog({
               <span className="truncate font-mono text-xs font-medium">
                 {result.target}
               </span>
-              <Badge variant={result.matched ? "secondary" : "outline"}>
-                {result.rowIndex !== undefined ? `#${result.rowIndex} · ` : ""}
+              <Badge variant={result.source === "final" ? "outline" : "secondary"}>
                 {t(SOURCE_LABEL_KEY[result.source])}
               </Badge>
             </div>
@@ -89,6 +149,12 @@ export function TestRuleDialog({
                 {outboundLabel(result.outbound)}
               </span>
             </div>
+            {(result.needs_dns || !!result.warnings?.length) && (
+              <ul className="max-h-36 list-disc space-y-1 overflow-auto pl-4 text-xs text-amber-700 dark:text-amber-400">
+                {result.needs_dns && <li>{t("proxy.rules.testDialog.needsDns")}</li>}
+                {result.warnings?.map((warning, i) => <li key={i}>{warning}</li>)}
+              </ul>
+            )}
             {result.group && (
               <div className="flex flex-wrap items-center gap-1.5 border-t pt-2 text-xs">
                 <Badge variant="outline">

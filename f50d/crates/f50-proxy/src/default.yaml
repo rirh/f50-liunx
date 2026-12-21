@@ -1,0 +1,1293 @@
+# One Node / F50 默认分流
+# 每条规则首次命中即停止，direct 直连，proxy 使用当前选择的节点。
+# 不追加区域预设。原文件中的 UDP 443 拦截处于注释状态。
+# 仅迁移路由和 localhost 映射，系统网络设置仍由客户端管理。
+rules_only: true
+hosts:
+  localhost: 127.0.0.1
+rules:
+
+  # Apple IPv4 网段 · no-resolve
+  - ip_cidr: ["17.0.0.0/8"]
+    outbound: direct
+
+  # Apple IPv6 网段 · no-resolve
+  - ip_cidr: ["2620:149::/32"]
+    outbound: direct
+  - ip_cidr: ["2403:300::/32"]
+    outbound: direct
+  - ip_cidr: ["2A01:B740::/32"]
+    outbound: direct
+
+  # Apple Intelligence 与 Siri
+  - domain_suffix: ["apple-relay.akamaized.net"]
+    outbound: proxy
+  - domain_suffix: ["apple-relay.apple.com"]
+    outbound: proxy
+  - domain_suffix: ["apple-relay.cloudflare.com"]
+    outbound: proxy
+  - domain_suffix: ["apple-relay.fastly-edge.com"]
+    outbound: proxy
+
+  # Copilot
+  - domain: ["copilot.microsoft.com"]
+    outbound: proxy
+  - domain: ["copilot.bing.com"]
+    outbound: proxy
+
+  # Apple Relay 别名
+  - domain_suffix: ["apple-relay.mask.apple-dns.net"]
+    outbound: proxy
+
+  # 百度与爱奇艺
+  - domain_suffix: ["baidu.com"]
+    outbound: direct
+  - domain_suffix: ["baidubcr.com"]
+    outbound: direct
+  - domain_suffix: ["bdstatic.com"]
+    outbound: direct
+  - domain_suffix: ["yunjiasu-cdn.net"]
+    outbound: direct
+
+  # 阿里巴巴
+  - domain_suffix: ["taobao.com"]
+    outbound: direct
+  - domain_suffix: ["alicdn.com"]
+    outbound: direct
+
+  # 常用站点与归属网络
+  - domain: ["blzddist1-a.akamaihd.net"]
+    outbound: direct
+  - domain: ["cdn.angruo.com"]
+    outbound: proxy
+  - domain: ["download.jetbrains.com"]
+    outbound: direct
+  - domain: ["file-igamecj.akamaized.net"]
+    outbound: direct
+  - domain: ["images-cn.ssl-images-amazon.com"]
+    outbound: direct
+  - domain: ["officecdn-microsoft-com.akamaized.net"]
+    outbound: direct
+  - domain: ["speedtest.macpaw.com"]
+    outbound: direct
+  - domain_suffix: ["126.net"]
+    outbound: direct
+  - domain_suffix: ["127.net"]
+    outbound: direct
+  - domain_suffix: ["163.com"]
+    outbound: direct
+  - domain_suffix: ["163yun.com"]
+    outbound: direct
+  - domain_suffix: ["21cn.com"]
+    outbound: direct
+  - domain_suffix: ["343480.com"]
+    outbound: direct
+  - domain_suffix: ["360buyimg.com"]
+    outbound: direct
+  - domain_suffix: ["360in.com"]
+    outbound: direct
+  - domain_suffix: ["51ym.me"]
+    outbound: direct
+  - domain_suffix: ["71.am.com"]
+    outbound: direct
+  - domain_suffix: ["8686c.com"]
+    outbound: direct
+  - domain_suffix: ["abchina.com"]
+    outbound: direct
+  - domain_suffix: ["accuweather.com"]
+    outbound: direct
+  - domain_suffix: ["acgvideo.com"]
+    outbound: direct
+  - domain_suffix: ["acm.org"]
+    outbound: direct
+  - domain_suffix: ["acs.org"]
+    outbound: direct
+  - domain_suffix: ["aicoinstorge.com"]
+    outbound: direct
+  - domain_suffix: ["aip.org"]
+    outbound: direct
+  - domain_suffix: ["air-matters.com"]
+    outbound: direct
+  - domain_suffix: ["air-matters.io"]
+    outbound: direct
+  - domain_suffix: ["aixifan.com"]
+    outbound: direct
+  - domain_suffix: ["akadns.net"]
+    outbound: direct
+  - domain_suffix: ["alibaba.com"]
+    outbound: direct
+  - domain_suffix: ["alikunlun.com"]
+    outbound: direct
+  - domain_suffix: ["alipay.com"]
+    outbound: direct
+  - domain_suffix: ["amap.com"]
+    outbound: direct
+  - domain_suffix: ["amd.com"]
+    outbound: direct
+  - domain_suffix: ["ams.org"]
+    outbound: direct
+  - domain_suffix: ["animebytes.tv"]
+    outbound: direct
+  - domain_suffix: ["annualreviews.org"]
+    outbound: direct
+  - domain_suffix: ["aps.org"]
+    outbound: direct
+  - domain_suffix: ["ascelibrary.org"]
+    outbound: direct
+  - domain_suffix: ["asm.org"]
+    outbound: direct
+  - domain_suffix: ["asme.org"]
+    outbound: direct
+  - domain_suffix: ["astm.org"]
+    outbound: direct
+  - domain_suffix: ["autonavi.com"]
+    outbound: direct
+  - domain_suffix: ["awesome-hd.me"]
+    outbound: direct
+  - domain_suffix: ["b612.net"]
+    outbound: direct
+  - domain_suffix: ["baduziyuan.com"]
+    outbound: direct
+  - domain_suffix: ["battle.net"]
+    outbound: proxy
+  - domain_suffix: ["bdatu.com"]
+    outbound: direct
+  - domain_suffix: ["beitaichufang.com"]
+    outbound: direct
+  - domain_suffix: ["biliapi.com"]
+    outbound: direct
+  - domain_suffix: ["biliapi.net"]
+    outbound: direct
+  - domain_suffix: ["bilibili.com"]
+    outbound: direct
+  - domain_suffix: ["bilibili.tv"]
+    outbound: direct
+  - domain_suffix: ["bjango.com"]
+    outbound: direct
+  - domain_suffix: ["blizzard.com"]
+    outbound: proxy
+  - domain_suffix: ["bmj.com"]
+    outbound: direct
+  - domain_suffix: ["booking.com"]
+    outbound: direct
+  - domain_suffix: ["broadcasthe.net"]
+    outbound: direct
+  - domain_suffix: ["bstatic.com"]
+    outbound: direct
+  - domain_suffix: ["cailianpress.com"]
+    outbound: direct
+  - domain_suffix: ["cambridge.org"]
+    outbound: direct
+  - domain_suffix: ["camera360.com"]
+    outbound: direct
+  - domain_suffix: ["cas.org"]
+    outbound: direct
+  - domain_suffix: ["ccgslb.com"]
+    outbound: direct
+  - domain_suffix: ["ccgslb.net"]
+    outbound: direct
+  - domain_suffix: ["cctv.com"]
+    outbound: direct
+  - domain_suffix: ["cctvpic.com"]
+    outbound: direct
+  - domain_suffix: ["chdbits.co"]
+    outbound: direct
+  - domain_suffix: ["chinanetcenter.com"]
+    outbound: direct
+  - domain_suffix: ["chinaso.com"]
+    outbound: direct
+  - domain_suffix: ["chua.pro"]
+    outbound: direct
+  - domain_suffix: ["chuimg.com"]
+    outbound: direct
+  - domain_suffix: ["chunyu.mobi"]
+    outbound: direct
+  - domain_suffix: ["chushou.tv"]
+    outbound: direct
+  - domain_suffix: ["clarivate.com"]
+    outbound: direct
+  - domain_suffix: ["classix-unlimited.co.uk"]
+    outbound: direct
+  - domain_suffix: ["cmbchina.com"]
+    outbound: direct
+  - domain_suffix: ["cmbimg.com"]
+    outbound: direct
+  - domain_suffix: ["cn"]
+    outbound: direct
+  - domain_suffix: ["com-hs-hkdy.com"]
+    outbound: direct
+  - domain_suffix: ["ctrip.com"]
+    outbound: direct
+  - domain_suffix: ["czybjz.com"]
+    outbound: direct
+  - domain_suffix: ["dandanzan.com"]
+    outbound: direct
+  - domain_suffix: ["dfcfw.com"]
+    outbound: direct
+  - domain_suffix: ["didialift.com"]
+    outbound: direct
+  - domain_suffix: ["didiglobal.com"]
+    outbound: direct
+  - domain_suffix: ["dingtalk.com"]
+    outbound: direct
+  - domain_suffix: ["docschina.org"]
+    outbound: direct
+  - domain_suffix: ["douban.com"]
+    outbound: direct
+  - domain_suffix: ["doubanio.com"]
+    outbound: direct
+  - domain_suffix: ["douyu.com"]
+    outbound: direct
+  - domain_suffix: ["duokan.com"]
+    outbound: direct
+  - domain_suffix: ["dxycdn.com"]
+    outbound: direct
+  - domain_suffix: ["dytt8.net"]
+    outbound: direct
+  - domain_suffix: ["eastmoney.com"]
+    outbound: direct
+  - domain_suffix: ["ebscohost.com"]
+    outbound: direct
+  - domain_suffix: ["emerald.com"]
+    outbound: direct
+  - domain_suffix: ["empornium.me"]
+    outbound: direct
+  - domain_suffix: ["engineeringvillage.com"]
+    outbound: direct
+  - domain_suffix: ["eudic.net"]
+    outbound: direct
+  - domain_suffix: ["feiliao.com"]
+    outbound: direct
+  - domain_suffix: ["feng.com"]
+    outbound: direct
+  - domain_suffix: ["fengkongcloud.com"]
+    outbound: direct
+  - domain_suffix: ["fjhps.com"]
+    outbound: direct
+  - domain_suffix: ["frdic.com"]
+    outbound: direct
+  - domain_suffix: ["futu5.com"]
+    outbound: direct
+  - domain_suffix: ["futunn.com"]
+    outbound: direct
+  - domain_suffix: ["gandi.net"]
+    outbound: direct
+  - domain_suffix: ["gazellegames.net"]
+    outbound: direct
+  - domain_suffix: ["geilicdn.com"]
+    outbound: direct
+  - domain_suffix: ["getpricetag.com"]
+    outbound: proxy
+  - domain_suffix: ["gifshow.com"]
+    outbound: direct
+  - domain_suffix: ["godic.net"]
+    outbound: direct
+  - domain_suffix: ["gtimg.com"]
+    outbound: direct
+  - domain_suffix: ["hdbits.org"]
+    outbound: direct
+  - domain_suffix: ["hdchina.org"]
+    outbound: direct
+  - domain_suffix: ["hdhome.org"]
+    outbound: direct
+  - domain_suffix: ["hdsky.me"]
+    outbound: direct
+  - domain_suffix: ["hdslb.com"]
+    outbound: direct
+  - domain_suffix: ["hicloud.com"]
+    outbound: direct
+  - domain_suffix: ["hitv.com"]
+    outbound: direct
+  - domain_suffix: ["hongxiu.com"]
+    outbound: direct
+  - domain_suffix: ["hostbuf.com"]
+    outbound: direct
+  - domain_suffix: ["huxiucdn.com"]
+    outbound: direct
+  - domain_suffix: ["huya.com"]
+    outbound: direct
+  - domain_suffix: ["icetorrent.org"]
+    outbound: direct
+  - domain_suffix: ["icevirtuallibrary.com"]
+    outbound: direct
+  - domain_suffix: ["iciba.com"]
+    outbound: direct
+  - domain_suffix: ["idqqimg.com"]
+    outbound: direct
+  - domain_suffix: ["ieee.org"]
+    outbound: direct
+  # 抖音小程序入口、云服务与资源下载
+  - domain_suffix: [
+      "iesdouyin.com", "douyin.com", "open-douyin.com", "amemv.com",
+      "douyincloud.run", "douyincloud.net", "douyincdn.com", "douyinstatic.com",
+      "douyinpic.com", "douyinfe.com", "zijieapi.com", "byteimg.com",
+      "bytegoofy.com", "bytegecko.com", "bytegeckoext.com", "byted-static.com"
+    ]
+    outbound: direct
+  - domain_suffix: ["igamecj.com"]
+    outbound: direct
+  - domain_suffix: ["imf.org"]
+    outbound: direct
+  - domain_suffix: ["infinitynewtab.com"]
+    outbound: direct
+  - domain_suffix: ["iop.org"]
+    outbound: direct
+  - domain_suffix: ["ip-cdn.com"]
+    outbound: direct
+  - domain_suffix: ["ip.la"]
+    outbound: direct
+  - domain_suffix: ["ipip.net"]
+    outbound: direct
+  - domain_suffix: ["ipv6-test.com"]
+    outbound: direct
+  - domain_suffix: ["iqiyi.com"]
+    outbound: direct
+  - domain_suffix: ["iqiyipic.com"]
+    outbound: direct
+  - domain_suffix: ["ithome.com"]
+    outbound: direct
+  - domain_suffix: ["jamanetwork.com"]
+    outbound: direct
+  - domain_suffix: ["java.com"]
+    outbound: direct
+  - domain_suffix: ["jd.com"]
+    outbound: direct
+  - domain_suffix: ["jd.hk"]
+    outbound: direct
+  - domain_suffix: ["jdpay.com"]
+    outbound: direct
+  - domain_suffix: ["jhu.edu"]
+    outbound: direct
+  - domain_suffix: ["jidian.im"]
+    outbound: direct
+  - domain_suffix: ["jpopsuki.eu"]
+    outbound: direct
+  - domain_suffix: ["jstor.org"]
+    outbound: direct
+  - domain_suffix: ["jstucdn.com"]
+    outbound: direct
+  - domain_suffix: ["kaiyanapp.com"]
+    outbound: direct
+  - domain_suffix: ["karger.com"]
+    outbound: direct
+  - domain_suffix: ["kaspersky-labs.com"]
+    outbound: direct
+  - domain_suffix: ["keepcdn.com"]
+    outbound: direct
+  - domain_suffix: ["keepfrds.com"]
+    outbound: direct
+  - domain_suffix: ["kkmh.com"]
+    outbound: direct
+  - domain_suffix: ["ksosoft.com"]
+    outbound: direct
+  - domain_suffix: ["kuyunbo.club"]
+    outbound: direct
+  - domain_suffix: ["libguides.com"]
+    outbound: direct
+  - domain_suffix: ["livechina.com"]
+    outbound: direct
+  - domain_suffix: ["lofter.com"]
+    outbound: direct
+  - domain_suffix: ["loli.net"]
+    outbound: direct
+  - domain_suffix: ["luojilab.com"]
+    outbound: direct
+  - domain_suffix: ["m-team.cc"]
+    outbound: proxy
+  - domain_suffix: ["madsrevolution.net"]
+    outbound: direct
+  - domain_suffix: ["maoyan.com"]
+    outbound: direct
+  - domain_suffix: ["maoyun.tv"]
+    outbound: direct
+  - domain_suffix: ["meipai.com"]
+    outbound: direct
+  - domain_suffix: ["meitu.com"]
+    outbound: direct
+  - domain_suffix: ["meituan.com"]
+    outbound: direct
+  - domain_suffix: ["meituan.net"]
+    outbound: direct
+  - domain_suffix: ["meitudata.com"]
+    outbound: direct
+  - domain_suffix: ["meitustat.com"]
+    outbound: direct
+  - domain_suffix: ["meixincdn.com"]
+    outbound: direct
+  - domain_suffix: ["mgtv.com"]
+    outbound: direct
+  - domain_suffix: ["mi-img.com"]
+    outbound: direct
+  - domain_suffix: ["microsoft.com"]
+    outbound: direct
+  - domain_suffix: ["miui.com"]
+    outbound: direct
+  - domain_suffix: ["miwifi.com"]
+    outbound: direct
+  - domain_suffix: ["mobike.com"]
+    outbound: direct
+  - domain_suffix: ["moke.com"]
+    outbound: direct
+  - domain_suffix: ["morethan.tv"]
+    outbound: direct
+  - domain_suffix: ["mpg.de"]
+    outbound: direct
+  - domain_suffix: ["msecnd.net"]
+    outbound: direct
+  - domain_suffix: ["mubu.com"]
+    outbound: direct
+  - domain_suffix: ["mxhichina.com"]
+    outbound: direct
+  - domain_suffix: ["myanonamouse.net"]
+    outbound: direct
+  - domain_suffix: ["myapp.com"]
+    outbound: direct
+  - domain_suffix: ["myilibrary.com"]
+    outbound: direct
+  - domain_suffix: ["myqcloud.com"]
+    outbound: direct
+  - domain_suffix: ["myzaker.com"]
+    outbound: direct
+  - domain_suffix: ["nanyangpt.com"]
+    outbound: direct
+  - domain_suffix: ["nature.com"]
+    outbound: direct
+  - domain_suffix: ["ncore.cc"]
+    outbound: direct
+  - domain_suffix: ["netease.com"]
+    outbound: direct
+  - domain_suffix: ["netspeedtestmaster.com"]
+    outbound: direct
+  - domain_suffix: ["nim-lang-cn.org"]
+    outbound: direct
+  - domain_suffix: ["nvidia.com"]
+    outbound: direct
+  - domain_suffix: ["oecd-ilibrary.org"]
+    outbound: direct
+  - domain_suffix: ["office365.com"]
+    outbound: direct
+  - domain_suffix: ["open.cd"]
+    outbound: direct
+  - domain_suffix: ["oracle.com"]
+    outbound: direct
+  - domain_suffix: ["osapublishing.org"]
+    outbound: direct
+  - domain_suffix: ["oup.com"]
+    outbound: direct
+  - domain_suffix: ["ourbits.club"]
+    outbound: direct
+  - domain_suffix: ["ourdvs.com"]
+    outbound: direct
+  - domain_suffix: ["outlook.com"]
+    outbound: direct
+  - domain_suffix: ["ovid.com"]
+    outbound: direct
+  - domain_suffix: ["oxfordartonline.com"]
+    outbound: direct
+  - domain_suffix: ["oxfordbibliographies.com"]
+    outbound: direct
+  - domain_suffix: ["oxfordmusiconline.com"]
+    outbound: direct
+  - domain_suffix: ["passthepopcorn.me"]
+    outbound: direct
+  - domain_suffix: ["paypal.com"]
+    outbound: direct
+  - domain_suffix: ["paypalobjects.com"]
+    outbound: direct
+  - domain_suffix: ["pnas.org"]
+    outbound: direct
+  - domain_suffix: ["privatehd.to"]
+    outbound: direct
+  - domain_suffix: ["proquest.com"]
+    outbound: direct
+  - domain_suffix: ["pstatp.com"]
+    outbound: direct
+  - domain_suffix: ["pterclub.com"]
+    outbound: direct
+  - domain_suffix: ["qdaily.com"]
+    outbound: direct
+  - domain_suffix: ["qhimg.com"]
+    outbound: direct
+  - domain_suffix: ["qhres.com"]
+    outbound: direct
+  - domain_suffix: ["qidian.com"]
+    outbound: direct
+  - domain_suffix: ["qq.com"]
+    outbound: direct
+  - domain_suffix: ["wechat.com"]
+    outbound: direct
+  - ip_asn: [132203]
+    outbound: direct
+  - domain_suffix: ["dns.pub"]
+    outbound: direct
+  - domain_suffix: ["doh.pub"]
+    outbound: direct
+  - domain_suffix: ["qyer.com"]
+    outbound: direct
+  - domain_suffix: ["qyerstatic.com"]
+    outbound: direct
+  - domain_suffix: ["raychase.net"]
+    outbound: direct
+  - domain_suffix: ["redacted.ch"]
+    outbound: direct
+  - domain_suffix: ["ronghub.com"]
+    outbound: direct
+  - domain_suffix: ["rsc.org"]
+    outbound: direct
+  - domain_suffix: ["ruguoapp.com"]
+    outbound: direct
+  - domain_suffix: ["s-microsoft.com"]
+    outbound: direct
+  - domain_suffix: ["s-reader.com"]
+    outbound: direct
+  - domain_suffix: ["sagepub.com"]
+    outbound: direct
+  - domain_suffix: ["sankuai.com"]
+    outbound: direct
+  - domain_suffix: ["sciencedirect.com"]
+    outbound: direct
+  - domain_suffix: ["sciencemag.org"]
+    outbound: proxy
+  - domain_suffix: ["scomper.me"]
+    outbound: direct
+  - domain_suffix: ["scopus.com"]
+    outbound: direct
+  - domain_suffix: ["seafile.com"]
+    outbound: direct
+  # 微信小程序入口、云开发与图片资源
+  - domain_suffix: [
+      "servicewechat.com", "weixin.com", "weixinbridge.com", "wxaurl.cn", "wxmpurl.cn",
+      "wxgateway.com", "wxcloudrun.com", "tcb.qcloud.la", "tcb-api.tencentcloudapi.com",
+      "tcloudbase.com", "tcloudbase.net", "tcloudbaseapp.com", "cloudbase.net",
+      "qpic.cn", "qlogo.cn", "gtimg.cn"
+    ]
+    outbound: direct
+  - domain_suffix: ["siam.org"]
+    outbound: direct
+  - domain_suffix: ["sina.com"]
+    outbound: direct
+  - domain_suffix: ["sm.ms"]
+    outbound: direct
+  - domain_suffix: ["smzdm.com"]
+    outbound: direct
+  - domain_suffix: ["snapdrop.net"]
+    outbound: direct
+  - domain_suffix: ["snssdk.com"]
+    outbound: direct
+  - domain_suffix: ["snwx.com"]
+    outbound: direct
+  - domain_suffix: ["sogo.com"]
+    outbound: direct
+  - domain_suffix: ["sogou.com"]
+    outbound: direct
+  - domain_suffix: ["sogoucdn.com"]
+    outbound: direct
+  - domain_suffix: ["sohu-inc.com"]
+    outbound: direct
+  - domain_suffix: ["sohu.com"]
+    outbound: direct
+  - domain_suffix: ["sohucs.com"]
+    outbound: direct
+  - domain_suffix: ["soku.com"]
+    outbound: direct
+  - domain_suffix: ["spiedigitallibrary.org"]
+    outbound: direct
+  - domain_suffix: ["springer.com"]
+    outbound: direct
+  - domain_suffix: ["springerlink.com"]
+    outbound: direct
+  - domain_suffix: ["springsunday.net"]
+    outbound: direct
+  - domain_suffix: ["sspai.com"]
+    outbound: direct
+  - domain_suffix: ["staticdn.net"]
+    outbound: direct
+  - domain_suffix: ["steam-chat.com"]
+    outbound: direct
+  - domain_suffix: ["steamcdn-a.akamaihd.net"]
+    outbound: direct
+  - domain_suffix: ["steamcontent.com"]
+    outbound: direct
+  - domain_suffix: ["steamgames.com"]
+    outbound: direct
+  - domain_suffix: ["steampowered.com"]
+    outbound: direct
+  - domain_suffix: ["steamstat.us"]
+    outbound: direct
+  - domain_suffix: ["steamstatic.com"]
+    outbound: direct
+  - domain_suffix: ["steamusercontent.com"]
+    outbound: direct
+  - domain_suffix: ["takungpao.com"]
+    outbound: direct
+  - domain_suffix: ["tandfonline.com"]
+    outbound: direct
+  - domain_suffix: ["teamviewer.com"]
+    outbound: proxy
+  - domain_suffix: ["tencent-cloud.net"]
+    outbound: direct
+  - domain_suffix: ["tencent.com"]
+    outbound: direct
+  - domain_suffix: ["tenpay.com"]
+    outbound: direct
+  - domain_suffix: ["test-ipv6.com"]
+    outbound: direct
+  - domain_suffix: ["tianyancha.com"]
+    outbound: direct
+  - domain_suffix: ["tjupt.org"]
+    outbound: direct
+  - domain_suffix: ["tmall.com"]
+    outbound: direct
+  - domain_suffix: ["tmall.hk"]
+    outbound: direct
+  - domain_suffix: ["totheglory.im"]
+    outbound: direct
+  - domain_suffix: ["toutiao.com"]
+    outbound: direct
+  - domain_suffix: ["udache.com"]
+    outbound: direct
+  - domain_suffix: ["udacity.com"]
+    outbound: direct
+  - domain_suffix: ["un.org"]
+    outbound: direct
+  - domain_suffix: ["uni-bielefeld.de"]
+    outbound: direct
+  - domain_suffix: ["uning.com"]
+    outbound: direct
+  - domain_suffix: ["v-56.com"]
+    outbound: direct
+  - domain_suffix: ["visualstudio.com"]
+    outbound: direct
+  - domain_suffix: ["vmware.com"]
+    outbound: direct
+  - domain_suffix: ["wangsu.com"]
+    outbound: direct
+  - domain_suffix: ["weather.com"]
+    outbound: direct
+  - domain_suffix: ["webofknowledge.com"]
+    outbound: direct
+  - domain_suffix: ["weibo.com"]
+    outbound: direct
+  - domain_suffix: ["weibocdn.com"]
+    outbound: direct
+  - domain_suffix: ["weico.cc"]
+    outbound: direct
+  - domain_suffix: ["weidian.com"]
+    outbound: direct
+  - domain_suffix: ["westlaw.com"]
+    outbound: direct
+  - domain_suffix: ["whatismyip.com"]
+    outbound: direct
+  - domain_suffix: ["wiley.com"]
+    outbound: direct
+  - domain_suffix: ["windows.com"]
+    outbound: direct
+  - domain_suffix: ["windowsupdate.com"]
+    outbound: direct
+  - domain_suffix: ["worldbank.org"]
+    outbound: direct
+  - domain_suffix: ["worldscientific.com"]
+    outbound: direct
+  - domain_suffix: ["xiachufang.com"]
+    outbound: direct
+  - domain_suffix: ["xiami.com"]
+    outbound: direct
+  - domain_suffix: ["xiami.net"]
+    outbound: direct
+  - domain_suffix: ["xiaomi.com"]
+    outbound: direct
+  - domain_suffix: ["xiaohongshu.com"]
+    outbound: direct
+  - domain_suffix: ["xhscdn.com"]
+    outbound: direct
+  - domain_suffix: ["ximalaya.com"]
+    outbound: direct
+  - domain_suffix: ["xinhuanet.com"]
+    outbound: direct
+  - domain_suffix: ["xmcdn.com"]
+    outbound: direct
+  - domain_suffix: ["yangkeduo.com"]
+    outbound: direct
+  - domain_suffix: ["ydstatic.com"]
+    outbound: direct
+  - domain_suffix: ["youku.com"]
+    outbound: direct
+  - domain_suffix: ["zhangzishi.cc"]
+    outbound: direct
+  - domain_suffix: ["zhihu.com"]
+    outbound: direct
+  - domain_suffix: ["zhimg.com"]
+    outbound: direct
+  - domain_suffix: ["zhuihd.com"]
+    outbound: direct
+  - domain_suffix: ["zimuzu.io"]
+    outbound: direct
+  - domain_suffix: ["zimuzu.tv"]
+    outbound: direct
+  - domain_suffix: ["zmz2019.com"]
+    outbound: direct
+  - domain_suffix: ["zmzapi.com"]
+    outbound: direct
+  - domain_suffix: ["zmzapi.net"]
+    outbound: direct
+  - domain_suffix: ["zmzfile.com"]
+    outbound: direct
+  - domain_suffix: ["manmanbuy.com"]
+    outbound: direct
+
+  # Apple 与 iCloud 资源
+  - domain: ["www-cdn.icloud.com.akadns.net"]
+    outbound: direct
+  - domain_suffix: ["aaplimg.com"]
+    outbound: direct
+  - domain_suffix: ["apple-cloudkit.com"]
+    outbound: direct
+  - domain_suffix: ["apple.co"]
+    outbound: direct
+  - domain_suffix: ["apple.com"]
+    outbound: direct
+  - domain_suffix: ["apple.news"]
+    outbound: direct
+  - domain_suffix: ["apple.com.cn"]
+    outbound: direct
+  - domain_suffix: ["appstore.com"]
+    outbound: direct
+  - domain_suffix: ["cdn-apple.com"]
+    outbound: direct
+  - domain_suffix: ["crashlytics.com"]
+    outbound: direct
+  - domain_suffix: ["icloud-content.com"]
+    outbound: direct
+  - domain_suffix: ["icloud.com"]
+    outbound: direct
+  - domain_suffix: ["icloud.com.cn"]
+    outbound: direct
+  - domain_suffix: ["me.com"]
+    outbound: direct
+  - domain_suffix: ["mzstatic.com"]
+    outbound: direct
+  - domain_suffix: ["v2ex.com"]
+    outbound: proxy
+
+  # LINE
+  - domain_suffix: ["scdn.co"]
+    outbound: proxy
+  - domain_suffix: ["line.naver.jp"]
+    outbound: proxy
+  - domain_suffix: ["line.me"]
+    outbound: proxy
+  - domain_suffix: ["line-apps.com"]
+    outbound: proxy
+  - domain_suffix: ["line-cdn.net"]
+    outbound: proxy
+  - domain_suffix: ["line-scdn.net"]
+    outbound: proxy
+  - user_agent: ["Line*"]
+    outbound: proxy
+
+  # Google
+  - domain_keyword: ["blogspot"]
+    outbound: proxy
+  - domain_keyword: ["google"]
+    outbound: proxy
+  - domain_suffix: ["abc.xyz"]
+    outbound: proxy
+  - domain_suffix: ["goog"]
+    outbound: proxy
+  - domain_suffix: ["admin.recaptcha.net"]
+    outbound: proxy
+  - domain_suffix: ["ampproject.org"]
+    outbound: proxy
+  - domain_suffix: ["android.com"]
+    outbound: proxy
+  - domain_suffix: ["androidify.com"]
+    outbound: proxy
+  - domain_suffix: ["appspot.com"]
+    outbound: proxy
+  - domain_suffix: ["autodraw.com"]
+    outbound: proxy
+  - domain_suffix: ["blogger.com"]
+    outbound: proxy
+  - domain_suffix: ["capitalg.com"]
+    outbound: proxy
+  - domain_suffix: ["certificate-transparency.org"]
+    outbound: proxy
+  - domain_suffix: ["chrome.com"]
+    outbound: proxy
+  - domain_suffix: ["chromeexperiments.com"]
+    outbound: proxy
+  - domain_suffix: ["chromestatus.com"]
+    outbound: proxy
+  - domain_suffix: ["chromium.org"]
+    outbound: proxy
+  - domain_suffix: ["creativelab5.com"]
+    outbound: proxy
+  - domain_suffix: ["debug.com"]
+    outbound: proxy
+  - domain_suffix: ["deepmind.com"]
+    outbound: proxy
+  - domain_suffix: ["dialogflow.com"]
+    outbound: proxy
+  - domain_suffix: ["firebaseio.com"]
+    outbound: proxy
+  - domain_suffix: ["getmdl.io"]
+    outbound: proxy
+  - domain_suffix: ["getoutline.org"]
+    outbound: proxy
+  - domain_suffix: ["ggpht.com"]
+    outbound: proxy
+  - domain_suffix: ["gmail.com"]
+    outbound: proxy
+  - domain_suffix: ["gmodules.com"]
+    outbound: proxy
+  - domain_suffix: ["godoc.org"]
+    outbound: proxy
+  - domain_suffix: ["golang.org"]
+    outbound: proxy
+  - domain_suffix: ["gstatic.com"]
+    outbound: proxy
+  - domain_suffix: ["gv.com"]
+    outbound: proxy
+  - domain_suffix: ["gvt0.com"]
+    outbound: proxy
+  - domain_suffix: ["gvt1.com"]
+    outbound: proxy
+  - domain_suffix: ["gvt3.com"]
+    outbound: proxy
+  - domain_suffix: ["gwtproject.org"]
+    outbound: proxy
+  - domain_suffix: ["itasoftware.com"]
+    outbound: proxy
+  - domain_suffix: ["madewithcode.com"]
+    outbound: proxy
+  - domain_suffix: ["material.io"]
+    outbound: proxy
+  - domain_suffix: ["polymer-project.org"]
+    outbound: proxy
+  - domain_suffix: ["recaptcha.net"]
+    outbound: proxy
+  - domain_suffix: ["shattered.io"]
+    outbound: proxy
+  - domain_suffix: ["synergyse.com"]
+    outbound: proxy
+  - domain_suffix: ["telephony.goog"]
+    outbound: proxy
+  - domain_suffix: ["tensorflow.org"]
+    outbound: proxy
+  - domain_suffix: ["tfhub.dev"]
+    outbound: proxy
+  - domain_suffix: ["tiltbrush.com"]
+    outbound: proxy
+  - domain_suffix: ["waveprotocol.org"]
+    outbound: proxy
+  - domain_suffix: ["waymo.com"]
+    outbound: proxy
+  - domain_suffix: ["webmproject.org"]
+    outbound: proxy
+  - domain_suffix: ["webrtc.org"]
+    outbound: proxy
+  - domain_suffix: ["whatbrowser.org"]
+    outbound: proxy
+  - domain_suffix: ["widevine.com"]
+    outbound: proxy
+  - domain_suffix: ["x.company"]
+    outbound: proxy
+  - domain_suffix: ["xn--ngstr-lra8j.com"]
+    outbound: proxy
+  - domain_suffix: ["youtu.be"]
+    outbound: proxy
+  - domain_suffix: ["yt.be"]
+    outbound: proxy
+  - domain_suffix: ["ytimg.com"]
+    outbound: proxy
+
+  # Clubhouse
+  - domain_suffix: ["clubhouseapi.com"]
+    outbound: proxy
+  - domain_suffix: ["clubhouse.pubnub.com"]
+    outbound: proxy
+  - domain_suffix: ["joinclubhouse.com"]
+    outbound: proxy
+  - domain_suffix: ["ap3.agora.io"]
+    outbound: proxy
+
+  # 常用代理站点
+  - domain_keyword: ["aka"]
+    outbound: proxy
+  - domain_keyword: ["facebook"]
+    outbound: proxy
+  - domain_keyword: ["youtube"]
+    outbound: proxy
+  - domain_keyword: ["twitter"]
+    outbound: proxy
+  - domain_suffix: ["instagram.com"]
+    outbound: proxy
+  - domain_suffix: ["cdninstagram.com"]
+    outbound: proxy
+  - domain_keyword: ["instagram"]
+    outbound: proxy
+  - domain_suffix: ["instagr.am"]
+    outbound: proxy
+  - domain_keyword: ["gmail"]
+    outbound: proxy
+  - domain_keyword: ["pixiv"]
+    outbound: proxy
+  - domain_suffix: ["fb.com"]
+    outbound: proxy
+  - domain_suffix: ["meta.com"]
+    outbound: proxy
+  - domain_suffix: ["twimg.com"]
+    outbound: proxy
+  - domain_suffix: ["x.com"]
+    outbound: proxy
+  - domain_suffix: ["t.co"]
+    outbound: proxy
+  - domain_suffix: ["kenengba.com"]
+    outbound: proxy
+  - domain_suffix: ["akamai.net"]
+    outbound: proxy
+  - domain_suffix: ["whatsapp.net"]
+    outbound: proxy
+  - domain_suffix: ["whatsapp.com"]
+    outbound: proxy
+  - domain_suffix: ["snapchat.com"]
+    outbound: proxy
+  - domain_suffix: ["amazonaws.com"]
+    outbound: proxy
+  - domain_suffix: ["angularjs.org"]
+    outbound: proxy
+  - domain_suffix: ["akamaihd.net"]
+    outbound: proxy
+  - domain_suffix: ["amazon.com"]
+    outbound: proxy
+  - domain_suffix: ["bit.ly"]
+    outbound: proxy
+  - domain_suffix: ["bitbucket.org"]
+    outbound: proxy
+  - domain_suffix: ["blog.com"]
+    outbound: proxy
+  - domain_suffix: ["blogcdn.com"]
+    outbound: proxy
+  - domain_suffix: ["blogsmithmedia.com"]
+    outbound: proxy
+  - domain_suffix: ["box.net"]
+    outbound: proxy
+  - domain_suffix: ["bloomberg.com"]
+    outbound: proxy
+  - domain_suffix: ["cl.ly"]
+    outbound: proxy
+  - domain_suffix: ["cloudfront.net"]
+    outbound: proxy
+  - domain_suffix: ["cloudflare.com"]
+    outbound: proxy
+  - domain_suffix: ["cocoapods.org"]
+    outbound: proxy
+  - domain_suffix: ["dribbble.com"]
+    outbound: proxy
+  - domain_suffix: ["dropbox.com"]
+    outbound: proxy
+  - domain_suffix: ["dropboxstatic.com"]
+    outbound: proxy
+  - domain_suffix: ["dropboxusercontent.com"]
+    outbound: proxy
+  - domain_suffix: ["docker.com"]
+    outbound: proxy
+  - domain_suffix: ["duckduckgo.com"]
+    outbound: proxy
+  - domain_suffix: ["digicert.com"]
+    outbound: proxy
+  - domain_suffix: ["dnsimple.com"]
+    outbound: proxy
+  - domain_suffix: ["edgecastcdn.net"]
+    outbound: proxy
+  - domain_suffix: ["engadget.com"]
+    outbound: proxy
+  - domain_suffix: ["eurekavpt.com"]
+    outbound: proxy
+  - domain_suffix: ["fb.me"]
+    outbound: proxy
+  - domain_suffix: ["fbcdn.net"]
+    outbound: proxy
+  - domain_suffix: ["fc2.com"]
+    outbound: proxy
+  - domain_suffix: ["feedburner.com"]
+    outbound: proxy
+  - domain_suffix: ["fabric.io"]
+    outbound: proxy
+  - domain_suffix: ["flickr.com"]
+    outbound: proxy
+  - domain_suffix: ["fastly.net"]
+    outbound: proxy
+  - domain_suffix: ["github.com"]
+    outbound: proxy
+  - domain_suffix: ["github.io"]
+    outbound: proxy
+  - domain_suffix: ["githubusercontent.com"]
+    outbound: proxy
+  - domain_suffix: ["goo.gl"]
+    outbound: proxy
+  - domain_suffix: ["godaddy.com"]
+    outbound: proxy
+  - domain_suffix: ["gravatar.com"]
+    outbound: proxy
+  - domain_suffix: ["imageshack.us"]
+    outbound: proxy
+  - domain_suffix: ["imgur.com"]
+    outbound: proxy
+  - domain_suffix: ["jshint.com"]
+    outbound: proxy
+  - domain_suffix: ["ift.tt"]
+    outbound: proxy
+  - domain_suffix: ["j.mp"]
+    outbound: proxy
+  - domain_suffix: ["kat.cr"]
+    outbound: proxy
+  - domain_suffix: ["linode.com"]
+    outbound: proxy
+  - domain_suffix: ["lithium.com"]
+    outbound: proxy
+  - domain_suffix: ["megaupload.com"]
+    outbound: proxy
+  - domain_suffix: ["mobile01.com"]
+    outbound: proxy
+  - domain_suffix: ["modmyi.com"]
+    outbound: proxy
+  - domain_suffix: ["nytimes.com"]
+    outbound: proxy
+  - domain_suffix: ["name.com"]
+    outbound: proxy
+  - domain_suffix: ["openvpn.net"]
+    outbound: proxy
+  - domain_suffix: ["openwrt.org"]
+    outbound: proxy
+  - domain_suffix: ["ow.ly"]
+    outbound: proxy
+  - domain_suffix: ["pinboard.in"]
+    outbound: proxy
+  - domain_suffix: ["ssl-images-amazon.com"]
+    outbound: proxy
+  - domain_suffix: ["sstatic.net"]
+    outbound: proxy
+  - domain_suffix: ["stackoverflow.com"]
+    outbound: proxy
+  - domain_suffix: ["staticflickr.com"]
+    outbound: proxy
+  - domain_suffix: ["squarespace.com"]
+    outbound: proxy
+  - domain_suffix: ["symcd.com"]
+    outbound: proxy
+  - domain_suffix: ["symcb.com"]
+    outbound: proxy
+  - domain_suffix: ["symauth.com"]
+    outbound: proxy
+  - domain_suffix: ["ubnt.com"]
+    outbound: proxy
+  - domain_suffix: ["thepiratebay.org"]
+    outbound: proxy
+  - domain_suffix: ["tumblr.com"]
+    outbound: proxy
+  - domain_suffix: ["twitch.tv"]
+    outbound: proxy
+  - domain_suffix: ["twitter.com"]
+    outbound: proxy
+  - domain_suffix: ["wikipedia.com"]
+    outbound: proxy
+  - domain_suffix: ["wikipedia.org"]
+    outbound: proxy
+  - domain_suffix: ["wikimedia.org"]
+    outbound: proxy
+  - domain_suffix: ["wordpress.com"]
+    outbound: proxy
+  - domain_suffix: ["wsj.com"]
+    outbound: proxy
+  - domain_suffix: ["wsj.net"]
+    outbound: proxy
+  - domain_suffix: ["wp.com"]
+    outbound: proxy
+  - domain_suffix: ["vimeo.com"]
+    outbound: proxy
+  - domain_suffix: ["tapbots.com"]
+    outbound: proxy
+  - domain_suffix: ["ykimg.com"]
+    outbound: direct
+  - domain_suffix: ["medium.com"]
+    outbound: proxy
+  - domain_suffix: ["fast.com"]
+    outbound: proxy
+  - domain_suffix: ["nflxvideo.net"]
+    outbound: proxy
+  - domain_suffix: ["linkedin.com"]
+    outbound: proxy
+  - domain_suffix: ["licdn.com"]
+    outbound: proxy
+  - domain_suffix: ["bing.com"]
+    outbound: proxy
+  - domain_suffix: ["zoom.us"]
+    outbound: proxy
+
+  # SoundCloud
+  - domain_suffix: ["soundcloud.com"]
+    outbound: proxy
+  - domain_suffix: ["sndcdn.com"]
+    outbound: proxy
+
+  # ChatGPT
+  - domain: ["api.statsig.com"]
+    outbound: proxy
+  - domain: ["browser-intake-datadoghq.com"]
+    outbound: proxy
+  - domain: ["chat.openai.com.cdn.cloudflare.net"]
+    outbound: proxy
+  - domain: ["o33249.ingest.sentry.io"]
+    outbound: proxy
+  - domain: ["openai-api.arkoselabs.com"]
+    outbound: proxy
+  - domain: ["openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net"]
+    outbound: proxy
+  - domain: ["openaicomproductionae4b.blob.core.windows.net"]
+    outbound: proxy
+  - domain: ["production-openaicom-storage.azureedge.net"]
+    outbound: proxy
+  - domain: ["static.cloudflareinsights.com"]
+    outbound: proxy
+  - domain_keyword: ["openaicom-api"]
+    outbound: proxy
+  - domain_suffix: ["algolia.net"]
+    outbound: proxy
+  - domain_suffix: ["auth0.com"]
+    outbound: proxy
+  - domain_suffix: ["cdn.cloudflare.net"]
+    outbound: proxy
+  - domain_suffix: ["challenges.cloudflare.com"]
+    outbound: proxy
+  - domain_suffix: ["chatgpt.livekit.cloud"]
+    outbound: proxy
+  - domain_suffix: ["client-api.arkoselabs.com"]
+    outbound: proxy
+  - domain_suffix: ["events.statsigapi.net"]
+    outbound: proxy
+  - domain_suffix: ["featuregates.org"]
+    outbound: proxy
+  - domain_suffix: ["host.livekit.cloud"]
+    outbound: proxy
+  - domain_suffix: ["identrust.com"]
+    outbound: proxy
+  - domain_suffix: ["intercom.io"]
+    outbound: proxy
+  - domain_suffix: ["intercomcdn.com"]
+    outbound: proxy
+  - domain_suffix: ["launchdarkly.com"]
+    outbound: proxy
+  - domain_suffix: ["oaistatic.com"]
+    outbound: proxy
+  - domain_suffix: ["oaiusercontent.com"]
+    outbound: proxy
+  - domain_suffix: ["observeit.net"]
+    outbound: proxy
+  - domain_suffix: ["openai.com"]
+    outbound: proxy
+  - domain_suffix: ["openaiapi-site.azureedge.net"]
+    outbound: proxy
+  - domain_suffix: ["openaicom.imgix.net"]
+    outbound: proxy
+  - domain_suffix: ["poe.com"]
+    outbound: proxy
+  - domain_suffix: ["segment.io"]
+    outbound: proxy
+  - domain_suffix: ["sentry.io"]
+    outbound: proxy
+  - domain_suffix: ["stripe.com"]
+    outbound: proxy
+  - domain_suffix: ["turn.livekit.cloud"]
+    outbound: proxy
+  - ip_cidr: ["24.199.123.28/32"]
+    outbound: proxy
+  - ip_cidr: ["45.76.214.191/32"]
+    outbound: proxy
+  - ip_cidr: ["64.23.132.171/32"]
+    outbound: proxy
+  - ip_cidr: ["143.198.200.27/32"]
+    outbound: proxy
+  - ip_cidr: ["159.89.204.203/32"]
+    outbound: proxy
+
+  # Telegram
+  - domain_suffix: ["t.me"]
+    outbound: proxy
+  - domain_suffix: ["tdesktop.com"]
+    outbound: proxy
+  - domain_suffix: ["telegra.ph"]
+    outbound: proxy
+  - domain_suffix: ["telegram.me"]
+    outbound: proxy
+  - domain_suffix: ["telegram.org"]
+    outbound: proxy
+  - domain_suffix: ["telesco.pe"]
+    outbound: proxy
+  - ip_cidr: ["91.108.4.0/22"]
+    outbound: proxy
+  - ip_cidr: ["91.108.8.0/22"]
+    outbound: proxy
+  - ip_cidr: ["91.108.12.0/22"]
+    outbound: proxy
+  - ip_cidr: ["91.108.16.0/22"]
+    outbound: proxy
+  - ip_cidr: ["91.108.56.0/22"]
+    outbound: proxy
+  - ip_cidr: ["109.239.140.0/24"]
+    outbound: proxy
+  - ip_cidr: ["149.154.160.0/20"]
+    outbound: proxy
+  - ip_cidr: ["2001:B28:F23D::/48"]
+    outbound: proxy
+  - ip_cidr: ["2001:B28:F23F::/48"]
+    outbound: proxy
+  - ip_cidr: ["2001:67C:4E8::/48"]
+    outbound: proxy
+
+  # 网络与 DNS 检测站点
+  - domain_suffix: ["dnsleaktest.com"]
+    outbound: proxy
+  - domain_suffix: ["dnsleak.com"]
+    outbound: proxy
+  - domain_suffix: ["expressvpn.com"]
+    outbound: proxy
+  - domain_suffix: ["nordvpn.com"]
+    outbound: proxy
+  - domain_suffix: ["surfshark.com"]
+    outbound: proxy
+  - domain_suffix: ["ipleak.net"]
+    outbound: proxy
+  - domain_suffix: ["perfect-privacy.com"]
+    outbound: proxy
+  - domain_suffix: ["browserleaks.com"]
+    outbound: proxy
+  - domain_suffix: ["browserleaks.net"]
+    outbound: proxy
+  - domain_suffix: ["browserleaks.org"]
+    outbound: proxy
+  - domain_suffix: ["vpnunlimited.com"]
+    outbound: proxy
+  - domain_suffix: ["whoer.net"]
+    outbound: proxy
+  - domain_suffix: ["whrq.net"]
+    outbound: proxy
+
+  # 局域网
+  # 仅未命中的域名在此解析，前面的 IP 和 ASN 规则不主动查询 DNS。
+  - action: resolve
+  - ip_cidr: ["192.168.0.0/16"]
+    outbound: direct
+  - ip_cidr: ["10.0.0.0/8"]
+    outbound: direct
+  - ip_cidr: ["172.16.0.0/12"]
+    outbound: direct
+  - ip_cidr: ["127.0.0.0/8"]
+    outbound: direct
+
+  # 中国大陆 IP
+  - rule_set: ["geoip-cn"]
+    outbound: direct
+
+# 其他流量
+final: proxy
