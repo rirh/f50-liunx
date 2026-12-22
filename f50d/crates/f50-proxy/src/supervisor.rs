@@ -11,8 +11,8 @@
 //!   30 minutes).
 //! - Auto failover (one-node's `failover.rs`): the engine's health says the network is up and the selected node
 //!   down (two missed checks in a row, the engine's own rule): the other nodes of the same subscription (the local
-//!   nodes for a local one) are probed in parallel with the supervisor and the fastest that answers is selected.
-//!   The next attempt waits 60 s after a switch and 120 s when none answered.
+//!   nodes for a local one) are probed in parallel. Switch on the first forwarding success.
+//!   The next attempt waits 60 s after a switch and 20 s when none answered.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -40,7 +40,7 @@ const REFRESH_RETRY_SECS: u64 = 1800;
 const AUTH_REFRESH_RETRY_SECS: u64 = 300;
 const FAILOVER_PROBE_WAIT: Duration = Duration::from_secs(25);
 const FAILOVER_AFTER_SWITCH: Duration = Duration::from_secs(60);
-const FAILOVER_AFTER_NONE: Duration = Duration::from_secs(120);
+const FAILOVER_AFTER_NONE: Duration = Duration::from_secs(20);
 
 #[derive(Debug)]
 struct Watch {
@@ -52,6 +52,7 @@ struct Watch {
     /// A partial recovery must never postpone the next complete refresh.
     auth_tried: HashMap<String, Instant>,
     failover_after: Instant,
+    candidate_offset: usize,
     failover: JoinSet<Option<Instant>>,
 }
 
@@ -65,6 +66,7 @@ pub(crate) async fn run(proxy: Proxy, shutdown: CancellationToken) {
         refresh_tried: HashMap::new(),
         auth_tried: HashMap::new(),
         failover_after: Instant::now(),
+        candidate_offset: 0,
         failover: JoinSet::new(),
     };
     loop {
@@ -159,7 +161,11 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
                     if blocked && let Err(e) = inner.restore_tproxy(&profile).await {
                         tracing::warn!(error = %e, "could not restore tproxy interception");
                     }
-                    if !w.failover.is_empty() || !node_down(&status) {
+                    if !node_down(&status) {
+                        w.candidate_offset = 0;
+                        return;
+                    }
+                    if !w.failover.is_empty() {
                         return;
                     }
                     // Use the same slot for recovery and failover. An already due full refresh
@@ -184,7 +190,9 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
                     }
                     if profile.settings.auto_failover && Instant::now() >= w.failover_after {
                         let proxy = proxy.clone();
-                        w.failover.spawn(async move { failover(&proxy, &status).await });
+                        let offset = w.candidate_offset;
+                        w.candidate_offset = offset.wrapping_add(nodes::MAX_CANDIDATES);
+                        w.failover.spawn(async move { failover(&proxy, &status, offset).await });
                     }
                     return;
                 }
@@ -254,16 +262,16 @@ async fn refresh_due(proxy: &Proxy, w: &mut Watch) {
     }
 }
 
-/// The fastest reply within the recovery budget, including time spent waiting for a probe slot.
-async fn fastest(proxy: &Proxy, url: &str, candidates: Vec<Candidate>) -> Option<(Candidate, i64)> {
+/// Keep the shared router probe limit. Dropping the JoinSet cancels the
+/// remaining requests as soon as an eligible node forwards traffic.
+async fn first_available(proxy: &Proxy, url: &str, candidates: Vec<Candidate>) -> Option<(Candidate, i64)> {
     let mut candidates = candidates.into_iter();
     let mut set = JoinSet::new();
     let deadline = Instant::now() + FAILOVER_PROBE_WAIT;
-    let mut best: Option<(Candidate, i64)> = None;
     loop {
         for c in candidates.by_ref().take(PROBE_CONCURRENCY - set.len()) {
             let inner = proxy.inner.clone();
-            let body = request::probe_body(&c.link, &c.via, "url", url);
+            let body = request::probe_body(&c.link, &c.via, "health", url);
             set.spawn(async move {
                 let ms = inner.probes.ms(&inner.engine, &body).await;
                 (c, ms)
@@ -278,13 +286,11 @@ async fn fastest(proxy: &Proxy, url: &str, candidates: Vec<Candidate>) -> Option
             }
             st.delays.insert(c.name.clone(), ms);
         }
-        if let Some(ms) = ms
-            && best.as_ref().is_none_or(|(_, b)| ms < *b)
-        {
-            best = Some((c, ms));
+        if let Some(ms) = ms {
+            return Some((c, ms));
         }
     }
-    best
+    None
 }
 
 pub(crate) fn fail_closed_down(p: &Profile, status: &Value) -> bool {
@@ -301,6 +307,7 @@ fn node_down(status: &Value) -> bool {
     let health = &status["health"];
     status["running"] == Value::Bool(true)
         && health["online"] == Value::Bool(true)
+        && health["recovering"] != Value::Bool(true)
         && health["node_ok"] == Value::Bool(false)
 }
 
@@ -425,7 +432,7 @@ fn same_node(p: &Profile, candidate: &Candidate) -> bool {
     p.node(&candidate.id).filter(|n| n.usable()).and_then(|n| nodes::candidate(p, n)).as_ref() == Some(candidate)
 }
 
-async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
+async fn failover(proxy: &Proxy, status: &Value, offset: usize) -> Option<Instant> {
     let (current, others, url) = {
         let mut st = proxy.inner.lock();
         let p = &st.profile;
@@ -436,7 +443,14 @@ async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
         if status["node"].as_str() != Some(current.name.as_str()) {
             return None;
         }
-        let others = nodes::candidates(p, &current.id, &st.delays);
+        let mut others = nodes::candidates(p, &current.id, &st.delays);
+        // Failed probes move behind untried candidates automatically. Once
+        // every entry has failed, cycle through the entire subscription.
+        if others.len() > nodes::MAX_CANDIDATES && others.iter().all(|c| st.delays.get(&c.name) == Some(&None)) {
+            let start = offset % others.len();
+            others.rotate_left(start);
+        }
+        others.truncate(nodes::MAX_CANDIDATES);
         let url = p.settings.probe_url.clone();
         st.delays.insert(current.name.clone(), None);
         (current, others, url)
@@ -445,7 +459,7 @@ async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
         return Some(Instant::now() + FAILOVER_AFTER_NONE);
     }
     tracing::warn!(node = %current.name, others = others.len(), "failover: the node does not answer; testing the others");
-    let Some((pick, ms)) = fastest(proxy, &url, others).await else {
+    let Some((pick, ms)) = first_available(proxy, &url, others).await else {
         tracing::warn!(node = %current.name, "failover: no other node answered in time; staying");
         return Some(Instant::now() + FAILOVER_AFTER_NONE);
     };
@@ -471,11 +485,11 @@ async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
         || latest["node"] != status["node"]
         || latest["since"] != status["since"]
         || latest["run_id"] != status["run_id"]
+        || latest["health"]["since"] != status["health"]["since"]
         || latest["health"]["reality_auth_failed"] != status["health"]["reality_auth_failed"]
     {
         return None;
     }
-    let before = proxy.inner.fingerprint();
     let saved = proxy
         .inner
         .commit(&ops, |p| {
@@ -485,12 +499,34 @@ async fn failover(proxy: &Proxy, status: &Value) -> Option<Instant> {
         .await;
     match saved {
         Ok(()) => {
-            tracing::warn!(from = %current.name, to = %pick.name, ms, "failover: switched node");
-            if let Err(e) = proxy.inner.reapply(&ops, &before).await {
-                tracing::warn!(error = %e, "failover: the proxy did not restart on the new node");
+            // Only the selected outbound changed. A hot switch keeps the
+            // transparent listener, direct flows and named routes running.
+            let body = serde_json::json!({
+                "name": pick.name, "link": pick.link, "via": pick.via, "probe_url": url,
+            });
+            let switched = proxy.inner.engine.post("/v1/switch", &body, SHORT).await.is_ok_and(|s| {
+                s["running"] == Value::Bool(true)
+                    && s["node"].as_str() == Some(pick.name.as_str())
+                    && s["run_id"] == latest["run_id"]
+            });
+            if switched {
+                proxy.inner.flush_dns_cache().await;
+            } else {
+                tracing::warn!("failover: hot switch unconfirmed, reapplying the saved selection");
+                if let Err(e) = proxy.inner.apply(&ops).await {
+                    tracing::warn!(error = %e, "failover: the proxy did not restart on the new node");
+                    return Some(Instant::now() + FAILOVER_AFTER_NONE);
+                }
+                if !proxy.inner.lock().started {
+                    return None;
+                }
             }
+            tracing::warn!(from = %current.name, to = %pick.name, ms, "failover: switched node");
         }
-        Err(e) => tracing::warn!(error = %e, "failover: the new selection was not saved"),
+        Err(e) => {
+            tracing::warn!(error = %e, "failover: the new selection was not saved");
+            return Some(Instant::now() + FAILOVER_AFTER_NONE);
+        }
     }
     Some(Instant::now() + FAILOVER_AFTER_SWITCH)
 }

@@ -91,9 +91,13 @@ Owns:
   `token` (0600). Written through `f50_core::fsx`.
 - **Supervisor task**: every 5 s, `GET /v1/status`. Desired on and engine not running (engine restarted, first
   boot) → send the start request again, then (re)apply the firewall. Desired off → firewall removed, `/v1/stop`.
-  Subscription refresh every `subscription_refresh_hours` (0 = never). Auto failover: when the engine's health says
-  the selected node is down for 2 checks and another node in the same subscription answers a probe, switch
-  (as `pc/src-tauri/src/failover.rs`), logged.
+  Subscription refresh every `subscription_refresh_hours` (0 = never). In gateway mode a burst of three selected
+  proxy dial or DoH timeouts across multiple destinations within 5 s expedites a health check. The engine confirms
+  a miss through an independent target and retries on a fresh transport before reporting the node down.
+  With auto failover enabled, f50d tests up to 12 same-subscription alternatives (local nodes for a local node)
+  per round, preferring distinct first-hop servers. Up to three forwarding probes run concurrently. The first
+  success can replace the selected outbound via `/v1/switch` after a state recheck. A full reapply covers older
+  engines or an unconfirmed switch. Retry after 20 s when none answered and allow 60 s after a switch.
 - **Firewall** (only while running; removed on off and at f50d shutdown):
   - `nft -f` a whole table `inet f50_proxy` (replace atomically: `delete table` + definition in one file):
     - sets: `bypass4`/`bypass6` (private, loopback, link-local, multicast, CGNAT `100.64.0.0/10`, reserved),
@@ -234,6 +238,7 @@ exit uses OnLink. Direct routes and other exits retain their normal behavior. A 
 Intentional blocks are counted separately and do not penalize smart groups.
 
 The three UDP drop counters count packets refused by the per-flow queue, shared byte budget and flow limit.
+The gateway queues up to 32 data packets per flow or 8 serial DNS queries, with 4 MiB shared across 256 flows.
 They exclude kernel drops and link loss. The public status omits device addresses. The admin traffic page
 uses the existing connection snapshots for per-source and per-protocol rates. Short flows can age out of the
 200-entry closed history between polls. Failure counts describe the retained history for the current run.
@@ -267,8 +272,8 @@ en), API in `src/views/proxy/api.ts` + `queries.ts` over `f50()` (`f50.proxy`), 
 - `log_level`: the engine takes `--loglevel` on its command line, so f50d writes `/etc/f50d/proxy/log_level` and the
   init script passes it (default `warning`); a change restarts the service and the supervisor starts it again.
 - The init script skips the start while `/etc/f50d/proxy/token` is missing; f50d's supervisor runs
-  `/etc/init.d/f50-proxy start` after 3 ticks without an answer (at most every 5 min). While the engine does not answer
-  or the node is down, f50d removes the nft table and policy routing unless `fail_closed` is enabled — in which case
-  it atomically installs `block_ruleset` (`chain forward` / `chain output` drop for non-local, non-bypass, unmarked
-  traffic) so no direct-IP traffic can leak until the node recovers or the user turns off the proxy.
+  `/etc/init.d/f50-proxy start` after 3 ticks without an answer (at most every 5 min). If the engine itself stops
+  answering, f50d removes interception unless `fail_closed` is enabled. If only the selected node fails, the engine
+  keeps intercepting traffic and follows the configured routing policy. With `fail_closed` enabled, either failure
+  activates `block_ruleset`, which drops non-local, non-bypass, unmarked WAN traffic and disables auto failover.
 - `install.sh` installs the engine from `F50_PROXY_BIN` (env), the service always; `S20f50-proxy`/`K11f50-proxy`.

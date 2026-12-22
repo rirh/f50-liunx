@@ -171,10 +171,20 @@ pub(crate) struct Candidate {
     pub name: String,
     pub link: String,
     pub via: Vec<String>,
+    // The actual first hop may be a front proxy shared by several exits.
+    entry: String,
 }
 
 pub(crate) fn candidate(p: &Profile, n: &Node) -> Option<Candidate> {
-    Some(Candidate { id: n.id.clone(), name: n.name.clone(), link: n.link.clone(), via: via_links(p, n).ok()? })
+    let hops = chain(p, n).ok()?;
+    let entry = hops.last().copied().unwrap_or(n).server.trim_end_matches('.').to_ascii_lowercase();
+    Some(Candidate {
+        id: n.id.clone(),
+        name: n.name.clone(),
+        link: n.link.clone(),
+        via: hops.into_iter().map(|hop| hop.link.clone()).collect(),
+        entry,
+    })
 }
 
 /// At most this many other nodes are tried at once for a replacement.
@@ -198,7 +208,21 @@ pub(crate) fn candidates(p: &Profile, current: &str, delays: &HashMap<String, Op
         })
         .collect();
     ranked.sort_by_key(|(rank, ms, _)| (*rank, *ms));
-    ranked.into_iter().take(MAX_CANDIDATES).map(|(_, _, c)| c).collect()
+    // Subscriptions often group several protocols on one server. Probe other
+    // entries first, keeping untried transports ahead of known failures.
+    let mut seen = HashSet::new();
+    if let Some(active) = p.node(current).and_then(|n| candidate(p, n)) {
+        seen.insert(active.entry);
+    }
+    let mut ordered: Vec<_> = ranked
+        .into_iter()
+        .map(|(rank, _, c)| {
+            let repeated = !c.entry.is_empty() && !seen.insert(c.entry.clone());
+            ((rank == 2, repeated), c)
+        })
+        .collect();
+    ordered.sort_by_key(|(key, _)| *key);
+    ordered.into_iter().map(|(_, c)| c).collect()
 }
 
 #[cfg(test)]

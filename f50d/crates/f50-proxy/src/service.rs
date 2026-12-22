@@ -311,7 +311,7 @@ impl Inner {
     }
 
     /// Drop answers from the previous DNS path. A SIGHUP keeps DHCP and the listener up.
-    async fn flush_dns_cache(&self) {
+    pub(crate) async fn flush_dns_cache(&self) {
         let signal = serde_json::json!({ "name": "dnsmasq", "signal": 1 });
         if let Err(e) = self.platform.call("service", "signal", &signal).await {
             tracing::warn!(error = %e, "could not flush dnsmasq after a DNS path change");
