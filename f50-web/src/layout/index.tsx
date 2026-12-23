@@ -257,7 +257,6 @@ export function AppLayout() {
               <Crumbs pathname={pathname} />
               <div className="ml-auto flex shrink-0 items-center gap-1.5">
                 <CommandSearch
-                  size="sm"
                   label={t("app.shell.searchLabel")}
                   placeholder={t("app.shell.searchPlaceholder")}
                   groups={searchGroups}

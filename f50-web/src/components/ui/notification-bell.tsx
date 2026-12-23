@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { Slot, Slottable } from "@radix-ui/react-slot";
+import { Slot, Slottable } from "@/lib/slot";
 import {
   animate,
   AnimatePresence,

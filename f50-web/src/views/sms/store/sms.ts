@@ -7,3 +7,5 @@ export const searchAtom = atom("");
 export const filterAtom = atom<ListFilter>("all");
 /** The new-message dialog. */
 export const composeOpenAtom = atom(false);
+/** Active temporary 4G SMS window job id, shared between toolbar and transport banner. */
+export const smsWindowJobIdAtom = atom<string | null>(null);

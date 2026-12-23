@@ -218,7 +218,8 @@ pub(crate) async fn apply(inner: Arc<Inner>, kind: Kind, value: String, ctx: Job
     let restarted = restart != radio::StackRestart::Skipped;
     let expected = (kind == Kind::Mode).then(|| mode_pair(&applied));
     let reading = read_back(&inner, expected).await;
-    let mut result = json!({ "kind": kind.key(), "value": applied, "restarted": restarted, "lock": reading.as_deref() });
+    let mut result =
+        json!({ "kind": kind.key(), "value": applied, "restarted": restarted, "lock": reading.as_deref() });
     if let Some(pair) = expected {
         let readback = match reading.as_ref().and_then(|r| r.mode.work.zip(r.mode.gran)) {
             Some(actual) if actual == pair => "matched",

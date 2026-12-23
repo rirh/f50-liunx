@@ -62,9 +62,8 @@ async fn write_quiet(inner: &Inner, kind: Kind, val: &str) -> bool {
             let (m0, gran) = mode_pair(val);
             let tm = boot_field(inner, "AT+SPTESTMODE?", "+SPTESTMODE").await.unwrap_or_default();
             let f: Vec<&str> = tm.split(',').collect();
-            let digits = |i: usize| {
-                f.get(i).copied().filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
-            };
+            let digits =
+                |i: usize| f.get(i).copied().filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
             let Some(m1) = digits(1) else {
                 tracing::warn!("lock replay: the other SIM's mode could not be read; skipping the mode write");
                 return false;

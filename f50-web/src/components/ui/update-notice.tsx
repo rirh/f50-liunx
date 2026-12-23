@@ -20,10 +20,8 @@ const ENTER = {
 } as const;
 const EXIT = { duration: 0.2, ease: EASE } as const;
 const FADE = { duration: 0.15 } as const;
-const SPIN = { duration: 0.9, ease: "linear", repeat: Infinity } as const;
 
-const FOCUS =
-  "outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF]/60 dark:focus-visible:ring-[#0A84FF]/60";
+const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/60";
 
 export type UpdateNoticeLabels = {
   title: string;
@@ -79,65 +77,42 @@ function Card({ className, text, onUpdate, onLater, ...props }: CardProps) {
         transition: reduced ? FADE : EXIT,
       }}
       className={cn(
-        "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[100] flex w-[calc(100%-2rem)] max-w-sm origin-bottom-right gap-3 rounded-3xl bg-white p-4 text-black shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_32px_-8px_rgba(0,0,0,0.18)] sm:bottom-6 sm:right-6 dark:bg-[#1C1C1E] dark:text-white dark:shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_12px_32px_-8px_rgba(0,0,0,0.6)]",
+        "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[100] w-[calc(100%-2rem)] max-w-sm origin-bottom-right rounded-3xl bg-white p-4 text-black shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_32px_-8px_rgba(0,0,0,0.18)] sm:bottom-6 sm:right-6 dark:bg-[#1C1C1E] dark:text-white dark:shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_12px_32px_-8px_rgba(0,0,0,0.6)]",
         className,
       )}
       {...props}
     >
-      <span
-        aria-hidden
-        className="grid size-9 shrink-0 place-items-center rounded-full bg-[#007AFF]/10 text-[#007AFF] dark:bg-[#0A84FF]/15 dark:text-[#0A84FF]"
-      >
-        <motion.svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.25"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          animate={updating && !reduced ? { rotate: 360 } : { rotate: 0 }}
-          transition={updating && !reduced ? SPIN : FADE}
+      <p className="text-[15px] font-semibold leading-5">{text.title}</p>
+      <p className="mt-1 text-[13px] font-medium leading-[18px] text-[#868593] dark:text-[#9B9AA7]">
+        {text.description}
+      </p>
+      <div className="mt-3 flex items-center justify-end gap-1">
+        <button
+          type="button"
+          disabled={updating}
+          onClick={onLater}
+          className={cn(
+            "h-8 cursor-pointer rounded-full px-3 text-[13px] font-medium text-[#868593] transition-colors hover:text-black disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none dark:text-[#9B9AA7] dark:hover:text-white",
+            FOCUS,
+          )}
         >
-          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-          <path d="M21 3v6h-6" />
-        </motion.svg>
-      </span>
-
-      <div className="min-w-0 flex-1">
-        <p className="text-[15px] font-semibold leading-5">{text.title}</p>
-        <p className="mt-1 text-[13px] font-medium leading-[18px] text-[#868593] dark:text-[#9B9AA7]">
-          {text.description}
-        </p>
-        <div className="mt-3 flex items-center justify-end gap-1">
-          <button
-            type="button"
-            disabled={updating}
-            onClick={onLater}
-            className={cn(
-              "h-8 cursor-pointer rounded-full px-3 text-[13px] font-medium text-[#868593] transition-colors hover:text-black disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none dark:text-[#9B9AA7] dark:hover:text-white",
-              FOCUS,
-            )}
-          >
-            {text.later}
-          </button>
-          <button
-            type="button"
-            disabled={updating}
-            aria-busy={updating || undefined}
-            onClick={() => {
-              setUpdating(true);
-              (onUpdate ?? reloadForUpdate)();
-            }}
-            className={cn(
-              "h-8 cursor-pointer rounded-full bg-black px-3.5 text-[13px] font-semibold text-white transition-[opacity,transform] hover:opacity-85 active:scale-95 disabled:cursor-default disabled:opacity-60 disabled:active:scale-100 motion-reduce:transition-none dark:bg-white dark:text-black",
-              FOCUS,
-            )}
-          >
-            {updating ? text.updating : text.action}
-          </button>
-        </div>
+          {text.later}
+        </button>
+        <button
+          type="button"
+          disabled={updating}
+          aria-busy={updating || undefined}
+          onClick={() => {
+            setUpdating(true);
+            (onUpdate ?? reloadForUpdate)();
+          }}
+          className={cn(
+            "h-8 cursor-pointer rounded-full bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground transition-[background-color,opacity,transform] enabled:hover:bg-primary-hover active:scale-95 disabled:cursor-default disabled:opacity-60 disabled:active:scale-100 motion-reduce:transition-none",
+            FOCUS,
+          )}
+        >
+          {updating ? text.updating : text.action}
+        </button>
       </div>
     </motion.div>
   );

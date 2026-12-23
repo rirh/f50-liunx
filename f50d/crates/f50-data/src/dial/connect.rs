@@ -27,8 +27,7 @@ pub(crate) async fn wait_registered(at: &At, modem: &Modem, wait: Duration) -> b
             return false;
         }
         if Instant::now() >= next_query {
-            if radio::registered(reg_stat(at, "AT+CEREG?").await)
-                || radio::registered(reg_stat(at, "AT+C5GREG?").await)
+            if radio::registered(reg_stat(at, "AT+CEREG?").await) || radio::registered(reg_stat(at, "AT+C5GREG?").await)
             {
                 return true;
             }

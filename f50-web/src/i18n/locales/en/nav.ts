@@ -29,6 +29,7 @@ const m: Messages["nav"] = {
     at: "AT terminal",
     shell: "Shell",
     jobs: "Background jobs",
+    cron: "Scheduled tasks",
     logs: "System log",
     boot: "Boot",
     proxy: "Proxy",

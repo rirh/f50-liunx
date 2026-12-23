@@ -26,7 +26,8 @@ impl Proxy {
             (None, Some(url)) => json!({ "url": url }),
             _ => return Err(Error::new(Code::BadRequest, "provide either rule text or a config URL")),
         };
-        source["default_outbound"] = json!(default_outbound.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("proxy"));
+        source["default_outbound"] =
+            json!(default_outbound.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("proxy"));
         let yaml = self.inner.convert_rules(&source).await?;
         Ok(json!({ "text": yaml }))
     }
@@ -68,15 +69,8 @@ impl Proxy {
     /// Opening the editor also migrates inactive configs, even with the proxy switched off.
     /// Keep the original text accessible for recovery when an engine is missing or rejects a document.
     pub(crate) async fn config_profile(&self) -> Value {
-        let pending: Vec<_> = self
-            .inner
-            .lock()
-            .profile
-            .configs
-            .iter()
-            .filter(|c| c.pending_import)
-            .map(|c| c.id.clone())
-            .collect();
+        let pending: Vec<_> =
+            self.inner.lock().profile.configs.iter().filter(|c| c.pending_import).map(|c| c.id.clone()).collect();
         for id in pending {
             let ops = self.inner.ops.lock().await;
             if let Err(e) = self.inner.prepare_config(&ops, &id).await {

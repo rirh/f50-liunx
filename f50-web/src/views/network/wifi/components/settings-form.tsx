@@ -26,7 +26,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "@/components/ui/toast";
 import { ConfirmDialog } from "../../shared/confirm-dialog";
-import { PasswordInput } from "../../shared/password-input";
+import { PasswordInput } from "@/components/f50/password-input";
 import { pskHint } from "../../shared/text-rules";
 import { setWifi, wifiKeys } from "../api";
 import { channelsFor, widthsFor } from "../channels";

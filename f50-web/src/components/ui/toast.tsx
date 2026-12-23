@@ -283,11 +283,12 @@ export function ToastCard({
   const [cardRef, { width, height }] = useBoxSize<HTMLDivElement>();
   const outline = width > 0 ? squircle(width, height, CARD_RADIUS) : null;
   const { labels, ripple } = useContext(ToastContext);
+  const reduced = useReducedMotion();
 
   useEffect(() => {
     const card = cardRef.current;
-    if (ripple && card) return playToastRipple(card);
-  }, [cardRef, ripple, toastId]);
+    if (ripple && card && !reduced) return playToastRipple(card);
+  }, [cardRef, ripple, toastId, reduced]);
 
   return (
     <div
@@ -334,12 +335,16 @@ export function ToastCard({
               type === "default" && "pl-1.5",
             )}
           >
-            <p
+            <motion.p
+              key={type}
+              initial={reduced ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16 }}
               data-slot="toast-title"
               className="text-sm font-semibold leading-5 tracking-[-0.01em] text-black dark:text-white"
             >
               {title}
-            </p>
+            </motion.p>
             {description && (
               <p
                 data-slot="toast-description"
@@ -367,7 +372,7 @@ export function ToastCard({
           data-slot="toast-close"
           onClick={() => sonner.dismiss(toastId)}
           // sits on the corner, outside the clipped card, so it never pushes the content around
-          className="absolute -left-1.5 -top-1.5 grid size-5 cursor-pointer place-items-center rounded-full bg-white text-[#868593] opacity-0 shadow-[0_0_0_1px_rgba(0,0,0,0.08)] outline-none transition-[opacity,color] hover:text-black focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover/toast:opacity-100 motion-reduce:transition-none dark:bg-[#2C2C2E] dark:text-[#9B9AA7] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.1)] dark:hover:text-white [@media(hover:none)]:hidden"
+          className="absolute -left-1.5 -top-1.5 grid size-5 cursor-pointer place-items-center rounded-full bg-white text-[#868593] opacity-0 shadow-[0_0_0_1px_rgba(0,0,0,0.08)] outline-none transition-[opacity,color] hover:text-black focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover/toast:opacity-100 motion-reduce:transition-none dark:bg-[#2C2C2E] dark:text-[#9B9AA7] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.1)] dark:hover:text-white [@media(hover:none)]:opacity-100"
         >
           <svg
             viewBox="0 0 24 24"
@@ -425,7 +430,12 @@ function promise<T>(
   const settle = (type: ToastType, title: ReactNode) =>
     show(type, title, { ...options, id, duration: options.duration });
 
-  const pending = typeof task === "function" ? task() : task;
+  let pending: Promise<T>;
+  try {
+    pending = typeof task === "function" ? task() : task;
+  } catch (error) {
+    pending = Promise.reject(error);
+  }
   // catch after then, so a throwing success message still leaves the spinner
   pending
     .then((data) => settle("success", message(messages.success, data)))
@@ -479,6 +489,7 @@ export function Toaster({
       <Sonner
         position={position}
         gap={gap}
+        swipeDirections={["left", "right", position.startsWith("top") ? "top" : "bottom"]}
         {...props}
         style={ripple ? { zIndex: 2147483000, ...style } : style}
         toastOptions={{

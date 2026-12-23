@@ -56,6 +56,8 @@ const m: Messages["sms"] = {
     storageTitle: "{store} storage, read {time}",
     storage: "SIM {used}/{total}",
     sync: "Sync",
+    pull4g: "Pull SMS via 4G (auto-restore)",
+    schedule: "Scheduled sync tasks",
     deleteAll: "Delete all",
     deleteAllTitle: "Delete all messages",
     deleteAllDescription:

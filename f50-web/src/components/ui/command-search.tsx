@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps } from "react";
-import { SearchIcon } from "lucide-react";
 import { rankCommandMatches } from "@/lib/command-search";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +23,6 @@ export type CommandSearchProps = Omit<ComponentProps<"div">, "children" | "onSel
   groups: readonly CommandSearchGroup[];
   search?: (query: string, signal: AbortSignal) => Promise<readonly CommandSearchGroup[]>;
   onSelect: (item: CommandSearchItem) => void;
-  size?: "default" | "sm";
   labels?: Partial<typeof defaultLabels>;
 };
 
@@ -46,7 +44,6 @@ export function CommandSearch({
   groups,
   search,
   onSelect,
-  size = "default",
   labels,
   className,
   ...props
@@ -130,16 +127,8 @@ export function CommandSearch({
     onSelect(item);
   }
 
-  const compact = size === "sm";
-
   return (
     <div {...props} data-slot="command-search" className={cn("relative w-full", className)}>
-      {compact && (
-        <SearchIcon
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-        />
-      )}
       <input
         aria-label={label}
         aria-autocomplete="list"
@@ -151,12 +140,7 @@ export function CommandSearch({
         role="combobox"
         type="text"
         value={input}
-        className={cn(
-          "w-full border border-input bg-background outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring",
-          compact
-            ? "h-8 rounded-lg bg-muted/50 pr-3 pl-8 text-xs transition-colors hover:bg-muted/80 focus-visible:bg-background"
-            : "h-11 rounded-2xl px-4 text-sm",
-        )}
+        className="h-11 w-full rounded-2xl border border-input bg-background px-4 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onChange={(event) => {
@@ -184,12 +168,7 @@ export function CommandSearch({
         }}
       />
       {open && (
-        <div
-          className={cn(
-            "absolute top-full z-40 mt-2 overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg motion-safe:transition-opacity motion-safe:duration-150 motion-safe:starting:opacity-0",
-            compact ? "right-0 min-w-64 w-72" : "inset-x-0",
-          )}
-        >
+        <div className="absolute inset-x-0 top-full z-20 mt-2 overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg motion-safe:transition-opacity motion-safe:duration-150 motion-safe:starting:opacity-0">
           <div
             ref={listRef}
             id={listId}

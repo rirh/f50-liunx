@@ -20,6 +20,7 @@ mod client_limits;
 mod client_traffic;
 mod config;
 mod cpu;
+mod cron;
 mod dash;
 mod device;
 mod facts;
@@ -57,6 +58,7 @@ struct Inner {
     cfg: SystemConfig,
     platform: Platform,
     cpu: cpu::Cpu,
+    cron: cron::Cron,
     leds: led::LedHandle,
     alarm: watch::Sender<bool>,
     buttons: broadcast::Sender<ButtonAction>,
@@ -77,6 +79,7 @@ impl System {
     ) -> Result<System> {
         device::require_f50(&platform)?;
         let cpu = cpu::Cpu::new(platform.clone());
+        let cron = cron::Cron::new(&platform);
         let sys = System {
             inner: Arc::new(Inner {
                 leds: led::LedHandle::load(&platform),
@@ -87,6 +90,7 @@ impl System {
                 client_traffic: client_traffic::ClientTraffic::new(&platform),
                 wifi_connected_since: Mutex::default(),
                 cpu,
+                cron,
                 platform,
                 cfg,
             }),

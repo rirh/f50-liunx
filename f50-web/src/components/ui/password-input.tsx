@@ -105,15 +105,7 @@ function Glyph({
   );
 }
 
-function Eye({
-  open,
-  reduceMotion,
-  compact,
-}: {
-  open: boolean;
-  reduceMotion: boolean;
-  compact?: boolean;
-}) {
+function Eye({ open, reduceMotion }: { open: boolean; reduceMotion: boolean }) {
   const clipId = useId();
   const lid = { d: eyePath(open ? LID_OPEN : LID_CLOSED) };
   const transition = reduceMotion ? INSTANT : LID_SPRING;
@@ -127,7 +119,7 @@ function Eye({
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={cn("overflow-visible", compact ? "size-4" : "size-5")}
+      className="size-5 overflow-visible"
     >
       <clipPath id={clipId}>
         <motion.path initial={false} animate={lid} transition={transition} />
@@ -158,7 +150,6 @@ export type PasswordInputProps = Omit<
   onChange?: (value: string) => void;
   defaultVisible?: boolean;
   onVisibleChange?: (visible: boolean) => void;
-  size?: "default" | "sm";
   strength?: boolean;
   inputClassName?: string;
   labels?: Partial<PasswordInputLabels>;
@@ -170,7 +161,6 @@ export function PasswordInput({
   onChange,
   defaultVisible = false,
   onVisibleChange,
-  size = "default",
   strength = true,
   placeholder,
   disabled,
@@ -194,7 +184,6 @@ export function PasswordInput({
   const password = value ?? uncontrolled;
   const chars = Array.from(password);
   const level = passwordStrength(password);
-  const compact = size === "sm";
   const animated = (transition: Transition) =>
     reduceMotion ? INSTANT : transition;
 
@@ -250,13 +239,7 @@ export function PasswordInput({
     >
       <div
         data-slot="password-input-field"
-        data-invalid={props["aria-invalid"] || undefined}
-        className={cn(
-          "relative flex items-center transition-colors",
-          compact
-            ? "h-8 rounded-lg border border-transparent bg-input text-foreground focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 data-[invalid=true]:border-destructive data-[invalid=true]:ring-3 data-[invalid=true]:ring-destructive/20 dark:data-[invalid=true]:ring-destructive/40"
-            : "h-12 rounded-xl bg-[#F4F4F9] text-black shadow-[0_1px_2px_rgba(0,0,0,0.04),0_2px_8px_rgba(0,0,0,0.05)] dark:bg-[#262626] dark:text-white dark:shadow-none",
-        )}
+        className="relative flex h-12 items-center rounded-xl bg-[#F4F4F9] text-black shadow-[0_1px_2px_rgba(0,0,0,0.04),0_2px_8px_rgba(0,0,0,0.05)] dark:bg-[#262626] dark:text-white dark:shadow-none"
       >
         <div className="relative h-full min-w-0 flex-1">
           <input
@@ -288,10 +271,7 @@ export function PasswordInput({
               onBlur?.(event);
             }}
             className={cn(
-              "absolute inset-0 size-full bg-transparent pr-1 font-mono text-transparent caret-transparent outline-none [-webkit-text-fill-color:transparent] selection:bg-transparent placeholder:text-transparent [&::-ms-reveal]:hidden",
-              compact
-                ? "pl-2.5 text-base md:text-sm"
-                : "pl-4 pr-2 text-base autofill:shadow-[inset_0_0_0_100px_#F4F4F9] dark:autofill:shadow-[inset_0_0_0_100px_#262626]",
+              "absolute inset-0 size-full bg-transparent pl-4 pr-2 font-mono text-base text-transparent caret-transparent outline-none [-webkit-text-fill-color:transparent] selection:bg-transparent placeholder:text-transparent autofill:shadow-[inset_0_0_0_100px_#F4F4F9] dark:autofill:shadow-[inset_0_0_0_100px_#262626] [&::-ms-reveal]:hidden",
               inputClassName,
             )}
           />
@@ -299,20 +279,10 @@ export function PasswordInput({
           <div
             aria-hidden
             data-slot="password-input-display"
-            className={cn(
-              "pointer-events-none absolute inset-y-0 right-1 overflow-hidden font-mono",
-              compact ? "left-2.5 text-base md:text-sm" : "left-4 right-2 text-base",
-            )}
+            className="pointer-events-none absolute inset-y-0 left-4 right-2 overflow-hidden font-mono text-base"
           >
             {!password && placeholder && (
-              <span
-                className={cn(
-                  "absolute inset-y-0 left-0 flex items-center truncate font-sans",
-                  compact
-                    ? "text-muted-foreground"
-                    : "text-black/40 dark:text-white/40",
-                )}
-              >
+              <span className="absolute inset-y-0 left-0 flex items-center font-sans text-black/40 dark:text-white/40">
                 {placeholder}
               </span>
             )}
@@ -348,12 +318,7 @@ export function PasswordInput({
                   animate={{ opacity: [1, 1, 0, 0] }}
                   transition={BLINK}
                   style={{ left: `${selection.end}ch` }}
-                  className={cn(
-                    "absolute top-1/2 -ml-px w-0.5 -translate-y-1/2 rounded-full",
-                    compact
-                      ? "h-4 bg-foreground"
-                      : "h-5 bg-black dark:bg-white",
-                  )}
+                  className="absolute top-1/2 -ml-px h-5 w-0.5 -translate-y-1/2 rounded-full bg-black dark:bg-white"
                 />
               )}
             </div>
@@ -368,14 +333,9 @@ export function PasswordInput({
           disabled={disabled}
           onPointerDown={(event) => event.preventDefault()}
           onClick={toggle}
-          className={cn(
-            "grid shrink-0 place-items-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
-            compact
-              ? "mr-0.5 size-7 text-muted-foreground hover:text-foreground"
-              : "mr-1.5 size-9 text-black/50 hover:text-black dark:text-white/50 dark:hover:text-white",
-          )}
+          className="mr-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-black/50 outline-none transition-colors hover:text-black focus-visible:ring-2 focus-visible:ring-ring/50 dark:text-white/50 dark:hover:text-white"
         >
-          <Eye open={visible} reduceMotion={reduceMotion} compact={compact} />
+          <Eye open={visible} reduceMotion={reduceMotion} />
         </button>
       </div>
 

@@ -1,31 +1,48 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
+import { errorMessage } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { startSmsWindow } from "@/views/cellular/sim/api";
+import { useMutation } from "@tanstack/react-query";
 import { useAtom, useSetAtom } from "jotai";
 import {
   BellRingIcon,
+  ClockIcon,
   ListFilterIcon,
   PenSquareIcon,
+  RadioIcon,
   RefreshCwIcon,
   TerminalSquareIcon,
 } from "lucide-react";
 import { PushDialog } from "./push-dialog";
 import { RemoteDialog } from "./remote-dialog";
 import { useSyncSms } from "../queries";
-import { composeOpenAtom, filterAtom } from "../store/sms";
+import { composeOpenAtom, filterAtom, smsWindowJobIdAtom } from "../store/sms";
 
 /**
- * The list column's header actions, icons only (their names in the tooltip): unread only, sync, Telegram push, SMS remote control,
- * new message. There is no "delete all": messages are deleted one at a time or a conversation at once (its header).
+ * The list column's header actions, icons only (their names in the tooltip): unread only, sync, temporary 4G pull,
+ * scheduled sync, Telegram push, SMS remote control, new message.
  */
 export function SmsActions() {
   const sync = useSyncSms();
   const setCompose = useSetAtom(composeOpenAtom);
+  const setWindowJobId = useSetAtom(smsWindowJobIdAtom);
   const [pushOpen, setPushOpen] = useState(false);
   const [remoteOpen, setRemoteOpen] = useState(false);
   const [filter, setFilter] = useAtom(filterAtom);
   const unreadOnly = filter === "unread";
+
+  const pull4g = useMutation({
+    mutationFn: () => startSmsWindow({ hold_seconds: 60 }),
+    onSuccess: (res) => {
+      setWindowJobId(res.job);
+      toast.success(t("sms.transport.temp4gStarted"));
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
 
   return (
     <div className="flex shrink-0 items-center">
@@ -55,6 +72,30 @@ export function SmsActions() {
         onClick={() => sync.mutate()}
       >
         <RefreshCwIcon className={cn(sync.isPending && "animate-spin")} />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        title={t("sms.actions.pull4g")}
+        aria-label={t("sms.actions.pull4g")}
+        disabled={pull4g.isPending}
+        aria-busy={pull4g.isPending}
+        onClick={() => pull4g.mutate()}
+      >
+        <RadioIcon className={cn(pull4g.isPending && "animate-pulse")} />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        title={t("sms.actions.schedule")}
+        aria-label={t("sms.actions.schedule")}
+        asChild
+      >
+        <Link to="/tools/cron">
+          <ClockIcon />
+        </Link>
       </Button>
       <Button
         variant="ghost"

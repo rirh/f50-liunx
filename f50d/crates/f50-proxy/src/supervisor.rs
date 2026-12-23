@@ -180,7 +180,9 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
                             return;
                         }
                         if elapsed >= AUTH_REFRESH_RETRY_SECS
-                            && w.auth_tried.get(&sub.id).is_none_or(|t| t.elapsed().as_secs() >= AUTH_REFRESH_RETRY_SECS)
+                            && w.auth_tried
+                                .get(&sub.id)
+                                .is_none_or(|t| t.elapsed().as_secs() >= AUTH_REFRESH_RETRY_SECS)
                         {
                             w.auth_tried.insert(sub.id.clone(), Instant::now());
                             let (proxy, sub, node) = (proxy.clone(), sub.clone(), node.clone());

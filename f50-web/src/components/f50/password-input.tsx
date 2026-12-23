@@ -7,7 +7,6 @@ import { cn } from "@/lib/utils";
 
 /** Localized OneUI password input with compact router-console sizing by default. */
 export function PasswordInput({
-  size = "sm",
   strength = false,
   className,
   labels,
@@ -15,7 +14,6 @@ export function PasswordInput({
 }: PasswordInputProps) {
   return (
     <BasePasswordInput
-      size={size}
       strength={strength}
       className={cn("max-w-none", className)}
       labels={{

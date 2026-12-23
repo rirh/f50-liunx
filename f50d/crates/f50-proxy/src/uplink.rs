@@ -28,7 +28,9 @@ impl Uplink {
         for (default, key) in [("0.0.0.0", "ipv4-address"), ("::", "ipv6-address")] {
             let path = interfaces
                 .iter()
-                .filter(|v| netifd::is_up(v) && v["pending"] != Value::Bool(true) && v["interface"].as_str() != Some(lan))
+                .filter(|v| {
+                    netifd::is_up(v) && v["pending"] != Value::Bool(true) && v["interface"].as_str() != Some(lan)
+                })
                 .filter_map(|v| {
                     let route = v["route"]
                         .as_array()?

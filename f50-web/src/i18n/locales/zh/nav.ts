@@ -28,6 +28,7 @@ export default {
     at: "AT 终端",
     shell: "命令行",
     jobs: "后台任务",
+    cron: "定时任务",
     logs: "系统日志",
     boot: "启动",
     proxy: "代理",

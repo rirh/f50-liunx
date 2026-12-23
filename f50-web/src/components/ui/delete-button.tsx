@@ -12,6 +12,7 @@ import {
   useTransform,
   type Transition,
 } from "motion/react";
+import { playSound } from "@/lib/sounds";
 import { cn } from "@/lib/utils";
 
 const HINGE = "3px 6px";
@@ -22,7 +23,7 @@ const WALL_BASE = 20;
 
 const TILE = 48;
 const PANEL = 84;
-const HOLD = { deleted: 1400, kept: 600 };
+const HOLD = { deleted: 1400, kept: 600, restored: 1400 };
 
 const EASE = [0.32, 0.72, 0, 1] as const;
 const EASE_LID = [0.34, 1.1, 0.64, 1] as const;
@@ -108,7 +109,7 @@ function Circle({
   );
 }
 
-type Status = "idle" | "deleted" | "kept";
+type Status = "idle" | "deleted" | "kept" | "deleting" | "restoring" | "restored" | "failed" | "undoFailed";
 
 export type DeleteButtonLabels = {
   trigger: string;
@@ -116,6 +117,13 @@ export type DeleteButtonLabels = {
   cancel: string;
   deleted: string;
   kept: string;
+  deleting?: string;
+  restoring?: string;
+  restored?: string;
+  failed?: string;
+  undoFailed?: string;
+  undo?: string;
+  retry?: string;
 };
 
 const DEFAULT_LABELS: DeleteButtonLabels = {
@@ -124,13 +132,22 @@ const DEFAULT_LABELS: DeleteButtonLabels = {
   cancel: "Cancel",
   deleted: "Deleted",
   kept: "Kept",
+  deleting: "Deleting…",
+  restoring: "Restoring…",
+  restored: "Restored",
+  failed: "Delete failed",
+  undoFailed: "Restore failed",
+  undo: "Undo",
+  retry: "Retry",
 };
 
 export type DeleteButtonProps = Omit<
   ComponentProps<"div">,
   "onAnimationStart" | "onDrag" | "onDragStart" | "onDragEnd"
 > & {
-  onConfirm?: () => void;
+  onConfirm?: () => void | Promise<void>;
+  onUndo?: () => void | Promise<void>;
+  undoDuration?: number;
   onCancel?: () => void;
   labels?: Partial<DeleteButtonLabels>;
 };
@@ -138,6 +155,8 @@ export type DeleteButtonProps = Omit<
 export function DeleteButton({
   className,
   onConfirm,
+  onUndo,
+  undoDuration = 5000,
   onCancel,
   labels,
   ...props
@@ -146,6 +165,11 @@ export function DeleteButton({
   const reduced = useReducedMotion() ?? false;
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
+  const statusText = status === "idle" ? "" : text[status];
+  const busy = status === "deleting" || status === "restoring";
+  const failed = status === "failed" || status === "undoFailed";
+  const canUndo = Boolean(onUndo) && (status === "deleted" || status === "undoFailed");
+  const locked = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const timing = (transition: Transition) => (reduced ? INSTANT : transition);
 
@@ -164,23 +188,40 @@ export function DeleteButton({
   }, [open, reduced, top]);
 
   useEffect(() => {
-    if (status === "idle") return;
+    if (status !== "kept" && status !== "restored" && status !== "deleted") return;
     const nudge =
       status === "kept" && !reduced
         ? animate(settle, [1, 0.86, 1], SETTLE)
         : null;
-    const done = setTimeout(() => setStatus("idle"), HOLD[status]);
+    const done = setTimeout(() => setStatus("idle"), canUndo ? undoDuration : HOLD[status]);
     return () => {
       nudge?.stop();
       clearTimeout(done);
     };
-  }, [status, reduced, settle]);
+  }, [status, reduced, settle, canUndo, undoDuration]);
 
-  const resolve = (next: Exclude<Status, "idle">) => {
+  const resolve = async (next: "deleted" | "kept" | "restored") => {
+    if (locked.current) return;
     setOpen(false);
-    setStatus(next);
     trigger.current?.focus();
-    (next === "deleted" ? onConfirm : onCancel)?.();
+    if (next === "kept") {
+      setStatus(next);
+      onCancel?.();
+      return;
+    }
+    const restoring = next === "restored";
+    locked.current = true;
+    setStatus(restoring ? "restoring" : "deleting");
+    try {
+      await (restoring ? onUndo : onConfirm)?.();
+      setStatus(next);
+      if (restoring && trigger.current) playSound("undo");
+    } catch {
+      setStatus(restoring ? "undoFailed" : "failed");
+      if (trigger.current) playSound("error", { volume: 0.65 });
+    } finally {
+      locked.current = false;
+    }
   };
 
   return (
@@ -189,7 +230,7 @@ export function DeleteButton({
       data-state={open ? "open" : "closed"}
       data-status={status}
       className={cn("relative h-12 rounded-2xl", SURFACE, GLYPH, className)}
-      animate={{ width: open ? TILE + PANEL : TILE }}
+      animate={{ width: open ? TILE + PANEL : failed ? 220 : busy || canUndo ? 150 : TILE }}
       transition={timing(WIDTH)}
       onKeyDown={(event) => {
         if (event.key === "Escape" && open) resolve("kept");
@@ -199,9 +240,11 @@ export function DeleteButton({
       <motion.button
         ref={trigger}
         type="button"
-        aria-label={text.trigger}
+        aria-label={busy || failed || canUndo ? statusText : text.trigger}
+        aria-disabled={busy || failed || canUndo}
         aria-expanded={open}
         onClick={() => {
+          if (busy || failed || canUndo) return;
           if (open) return resolve("kept");
           setStatus("idle");
           setOpen(true);
@@ -263,6 +306,18 @@ export function DeleteButton({
         </AnimatePresence>
       </motion.button>
 
+      {(busy || failed || canUndo) && (
+        <div className="absolute inset-y-0 right-3 left-12 flex items-center justify-end gap-2 text-xs font-medium">
+          {(busy || failed) && <span className={cn("truncate", failed && "text-destructive")}>{statusText}</span>}
+          {!busy && (
+            <button type="button" className="rounded-full bg-foreground px-3 py-1.5 text-background"
+              onClick={() => void resolve(canUndo ? "restored" : "deleted")}>
+              {failed ? text.retry : text.undo}
+            </button>
+          )}
+          {failed && <button type="button" aria-label={text.cancel} onClick={() => setStatus("idle")} className="size-6">×</button>}
+        </div>
+      )}
       <span role="status" aria-live="polite" className="sr-only">
         {status === "idle" ? "" : text[status]}
       </span>
