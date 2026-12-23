@@ -43,14 +43,6 @@ const LED_SET: &[Field] = &[
     Field::req("key", Rule::Enum(crate::led::settings::KEYS)),
     Field::req("value", Rule::WordNum { re: "[a-z0-9]{1,8}", max: 8 }),
 ];
-const CRON_ID: &[Field] = &[Field::req("id", Rule::Word { re: "[A-Za-z0-9_-]{1,32}", max: 32 })];
-const CRON_SAVE: &[Field] = &[
-    Field::opt("id", Rule::Word { re: "[A-Za-z0-9_-]{1,32}", max: 32 }),
-    Field::req("name", Rule::Text { max_bytes: 128, max_chars: 64 }),
-    Field::req("schedule", Rule::Text { max_bytes: 64, max_chars: 64 }),
-    Field::req("command", Rule::Text { max_bytes: 512, max_chars: 512 }),
-    Field::opt("enabled", Rule::Bool),
-];
 
 /// A handler over a clone of the service.
 fn h<F, Fut>(s: &System, f: F) -> impl Fn(Params) -> Fut + Send + Sync + 'static
@@ -168,51 +160,7 @@ pub(crate) fn objects(s: &System) -> Vec<Object> {
             h(s, |s, p| async move { s.inner.leds.set(p.need_str("key")?, p.need_str("value")?) }),
         )
         .build();
-    vec![system, cpu, led, shell(s), cron(s)]
-}
-
-fn cron(s: &System) -> Object {
-    Object::builder("f50.cron")
-        .method(
-            "list",
-            Access::Write,
-            NONE,
-            "Lists scheduled cron tasks from /etc/crontabs/root.",
-            h(s, |s, _| async move { s.inner.cron.list().await }),
-        )
-        .method(
-            "save",
-            Access::Write,
-            CRON_SAVE,
-            "Creates or updates a scheduled cron task and reloads cron.",
-            h(s, |s, p| async move {
-                s.inner
-                    .cron
-                    .save(
-                        p.str("id"),
-                        p.need_str("name")?,
-                        p.need_str("schedule")?,
-                        p.need_str("command")?,
-                        p.bool("enabled").unwrap_or(true),
-                    )
-                    .await
-            }),
-        )
-        .method(
-            "delete",
-            Access::Write,
-            CRON_ID,
-            "Deletes a scheduled cron task and reloads cron.",
-            h(s, |s, p| async move { s.inner.cron.delete(p.need_str("id")?).await }),
-        )
-        .method(
-            "run",
-            Access::Write,
-            CRON_ID,
-            "Runs a scheduled cron task immediately.",
-            h(s, |s, p| async move { s.inner.cron.run(p.need_str("id")?).await }),
-        )
-        .build()
+    vec![system, cpu, led, shell(s)]
 }
 
 /// A terminal dimension the field rules already bounded.

@@ -32,7 +32,7 @@ export function TransportAlert({
   const now = useMinuteTick();
   const [windowJobId, setWindowJobId] = useAtom(smsWindowJobIdAtom);
   const runWindow = useMutation({
-    mutationFn: () => startSmsWindow({ hold_seconds: 60 }),
+    mutationFn: () => startSmsWindow({ hold_seconds: 18 }),
     onSuccess: (res) => {
       setWindowJobId(res.job);
       toast.success(t("sms.transport.temp4gStarted"));

@@ -25,7 +25,6 @@ const V16 = lazy(() => import("@/views/system/boot"));
 const V17 = lazy(() => import("@/views/system/logs"));
 const V18 = lazy(() => import("@/views/tools/at"));
 const V19 = lazy(() => import("@/views/tools/jobs"));
-const V27 = lazy(() => import("@/views/tools/cron"));
 const V20 = lazy(() => import("@/views/proxy"));
 const V21 = lazy(() => import("@/views/proxy/node"));
 const V22 = lazy(() => import("@/views/proxy/rules"));
@@ -60,7 +59,6 @@ export function App() {
         <Route path="tools/at" element={<V18 />} />
         <Route path="tools/shell" element={<V25 />} />
         <Route path="tools/jobs" element={<V19 />} />
-        <Route path="tools/cron" element={<V27 />} />
         <Route path="proxy" element={<V20 />} />
         <Route path="proxy/node" element={<V21 />} />
         <Route path="proxy/rules" element={<V22 />} />

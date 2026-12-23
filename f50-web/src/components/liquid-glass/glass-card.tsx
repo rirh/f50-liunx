@@ -1,6 +1,10 @@
-import { useMemo, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
+import { lazy, Suspense, useMemo, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 
-import { GlassLayer, type GlassMaterial, type GlassOptics } from './glass-layer'
+import type { GlassMaterial, GlassOptics } from './glass-layer'
+
+const LazyGlassLayer = lazy(() =>
+  import('./glass-layer').then((m) => ({ default: m.GlassLayer })),
+)
 
 export type GlassCardProps = {
   children?: ReactNode
@@ -93,7 +97,9 @@ export function GlassCard({ children, material = 'clear', tint, blur = BLUR, liv
   return (
     <div data-glass-host="" className={`${corners} ${fallback[material]} ${className}`} style={{ ...look, ...style }} {...rest}>
       {/* The glass layer must be the host's first child. */}
-      <GlassLayer material={material} tint={tint ?? TINT} blur={blur} live={live} swell={false} optics={glass} />
+      <Suspense fallback={null}>
+        <LazyGlassLayer material={material} tint={tint ?? TINT} blur={blur} live={live} swell={false} optics={glass} />
+      </Suspense>
       {/* The drop shadow, under the glass: an outer box-shadow never paints inside its own box. */}
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit]" style={{ zIndex: -2, boxShadow: SHADOW }} />
       {children}

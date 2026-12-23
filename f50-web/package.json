@@ -1,7 +1,7 @@
 {
   "name": "f50-web",
   "private": true,
-  "version": "26.1221.1158",
+  "version": "26.1223.1750",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
-    "@gsap/react": "latest",
     "@hookform/resolvers": "latest",
     "@radix-ui/react-slot": "^1.5.3",
     "@tanstack/react-query": "latest",
@@ -25,7 +24,6 @@
     "cn": "^0.5.2",
     "date-fns": "latest",
     "figma-squircle": "^1.1.0",
-    "gsap": "latest",
     "jotai": "latest",
     "lucide-react": "latest",
     "motion": "^15.0.2",

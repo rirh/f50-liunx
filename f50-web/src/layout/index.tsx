@@ -26,7 +26,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import {
-  CommandSearch,
+  CommandSearchDialog,
   type CommandSearchGroup,
 } from "@/components/ui/command-search";
 import { NotificationBell } from "@/components/ui/notification-bell";
@@ -210,17 +210,29 @@ export function AppLayout() {
       NAV.map((group) => ({
         id: group.title,
         label: t(group.title),
-        items: group.items.map((item) => ({
-          id: item.path,
-          label: t(item.title),
-          description: item.path,
-          keywords:
-            item.path === "/cellular/sim"
-              ? ["sim", "iccid", "冲浪卡", "续费", "套餐", "充值", "激活"]
-              : item.path === "/proxy"
-                ? ["proxy", "vless", "vmess", "trojan", "ss", "hysteria2", "代理"]
-                : [item.path],
-        })),
+        items: group.items.map((item) => {
+          const Icon = item.icon;
+          return {
+            id: item.path,
+            label: t(item.title),
+            description: item.path,
+            icon: <Icon className="size-4" />,
+            keywords:
+              item.path === "/cellular/sim"
+                ? ["sim", "iccid", "冲浪卡", "续费", "套餐", "充值", "激活"]
+                : item.path === "/proxy"
+                  ? [
+                      "proxy",
+                      "vless",
+                      "vmess",
+                      "trojan",
+                      "ss",
+                      "hysteria2",
+                      "代理",
+                    ]
+                  : [item.path],
+          };
+        }),
       })),
     [],
   );
@@ -256,13 +268,19 @@ export function AppLayout() {
               <SidebarTrigger className="-ml-1 size-8" />
               <Crumbs pathname={pathname} />
               <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                <CommandSearch
+                <CommandSearchDialog
                   label={t("app.shell.searchLabel")}
                   placeholder={t("app.shell.searchPlaceholder")}
                   groups={searchGroups}
                   onSelect={(item) => navigate(item.id)}
-                  labels={{ empty: t("app.shell.searchEmpty") }}
-                  className="hidden w-52 md:block"
+                  labels={{
+                    trigger: t("app.shell.searchTrigger"),
+                    empty: t("app.shell.searchEmpty"),
+                    navigate: t("app.shell.searchNavigate"),
+                    open: t("app.shell.searchOpen"),
+                    close: t("app.shell.searchClose"),
+                    clear: t("app.shell.searchClear"),
+                  }}
                 />
                 <SmsBell />
                 <LanguageSwitcher />

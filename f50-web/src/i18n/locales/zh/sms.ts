@@ -51,7 +51,6 @@ export default {
     storage: "SIM {used}/{total}",
     sync: "同步",
     pull4g: "切 4G 同步短信（完成后自动切回）",
-    schedule: "定时同步任务",
     deleteAll: "全部删除",
     deleteAllTitle: "删除全部短信",
     deleteAllDescription: "设备短信库中的所有短信都会被删除，无法恢复。",

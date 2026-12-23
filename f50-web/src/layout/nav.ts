@@ -4,7 +4,6 @@ import {
   ArrowUpDownIcon,
   CardSimIcon,
   ChartNoAxesColumnIcon,
-  ClockIcon,
   CpuIcon,
   GaugeIcon,
   GlobeIcon,
@@ -141,7 +140,6 @@ export const NAV: NavGroup[] = [
         fullBleed: true,
       },
       { title: "nav.page.jobs", path: "/tools/jobs", icon: ListChecksIcon },
-      { title: "nav.page.cron", path: "/tools/cron", icon: ClockIcon },
       {
         title: "nav.page.logs",
         path: "/system/logs",

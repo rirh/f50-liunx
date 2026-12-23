@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useRef } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AnimatedSegmentedTabs } from "@/components/ui/animated-segmented-tabs";
@@ -9,10 +9,9 @@ import { prefersReducedMotion } from "@/hooks/use-motion";
 import { t } from "@/i18n";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useGSAP } from "@gsap/react";
-import { gsap } from "gsap";
 import { useAtomValue } from "jotai";
 import { ChevronRightIcon, GaugeIcon, PlugIcon } from "lucide-react";
+import { animate } from "motion/react";
 import { EgressDetails } from "./egress-details";
 import { NodeFlag } from "./node-flag";
 import { routingHint, routingLabel, ROUTINGS } from "../lib/configs";
@@ -73,70 +72,82 @@ function Sparkline({ rates }: { rates: Rate[] }) {
   const data = useRef(rates);
   const lastT = useRef<number | null>(null);
 
-  useGSAP(
-    () => {
-      const prevT = lastT.current;
-      const latest = rates.at(-1)?.t ?? null;
-      data.current = rates;
-      lastT.current = latest;
-      const v = view.current;
-      const peak = Math.max(1, ...rates.map((r) => Math.max(r.down, r.up)));
+  const shiftAnim = useRef<{ stop: () => void } | null>(null);
+  const maxAnim = useRef<{ stop: () => void } | null>(null);
 
-      const draw = () => {
-        const rs = data.current;
-        const el = [area.current, down.current, up.current];
-        if (rs.length < 2 || el.some((e) => !e)) return;
-        const max = Math.max(1, v.max);
-        const y = (n: number) =>
-          SPARK_H - (Math.min(n, max) / max) * (SPARK_H - 3);
-        const x0 = SPARK_W - (rs.length - 1) + v.shift;
-        const dl = smoothPath(
-          rs.map((r) => y(r.down)),
+  useLayoutEffect(() => {
+    const prevT = lastT.current;
+    const latest = rates.at(-1)?.t ?? null;
+    data.current = rates;
+    lastT.current = latest;
+    const v = view.current;
+    const peak = Math.max(1, ...rates.map((r) => Math.max(r.down, r.up)));
+
+    const draw = () => {
+      const rs = data.current;
+      const el = [area.current, down.current, up.current];
+      if (rs.length < 2 || el.some((e) => !e)) return;
+      const max = Math.max(1, v.max);
+      const y = (n: number) =>
+        SPARK_H - (Math.min(n, max) / max) * (SPARK_H - 3);
+      const x0 = SPARK_W - (rs.length - 1) + v.shift;
+      const dl = smoothPath(
+        rs.map((r) => y(r.down)),
+        x0,
+      );
+      area.current!.setAttribute(
+        "d",
+        `${dl}L${x0 + rs.length - 1},${SPARK_H}L${x0},${SPARK_H}Z`,
+      );
+      down.current!.setAttribute("d", dl);
+      up.current!.setAttribute(
+        "d",
+        smoothPath(
+          rs.map((r) => y(r.up)),
           x0,
-        );
-        area.current!.setAttribute(
-          "d",
-          `${dl}L${x0 + rs.length - 1},${SPARK_H}L${x0},${SPARK_H}Z`,
-        );
-        down.current!.setAttribute("d", dl);
-        up.current!.setAttribute(
-          "d",
-          smoothPath(
-            rs.map((r) => y(r.up)),
-            x0,
-          ),
-        );
-      };
+        ),
+      );
+    };
 
-      if (prefersReducedMotion() || prevT == null || v.max === 0) {
-        gsap.killTweensOf(v);
-        v.shift = 0;
-        v.max = peak;
-        draw();
-        return;
-      }
-      if (latest != null && latest !== prevT) {
-        const gap = Math.min(5, Math.max(0.5, (latest - prevT) / 1000));
-        v.shift += 1;
-        gsap.to(v, {
-          shift: 0,
-          duration: gap,
-          ease: "none",
-          overwrite: "auto",
-          onUpdate: draw,
-        });
-      }
-      gsap.to(v, {
-        max: peak,
-        duration: 0.6,
-        ease: "power2.out",
-        overwrite: "auto",
-        onUpdate: draw,
-      });
+    if (prefersReducedMotion() || prevT == null || v.max === 0) {
+      shiftAnim.current?.stop();
+      maxAnim.current?.stop();
+      v.shift = 0;
+      v.max = peak;
       draw();
-    },
-    { dependencies: [rates] },
-  );
+      return;
+    }
+    if (latest != null && latest !== prevT) {
+      const gap = Math.min(5, Math.max(0.5, (latest - prevT) / 1000));
+      shiftAnim.current?.stop();
+      v.shift += 1;
+      shiftAnim.current = animate(v.shift, 0, {
+        duration: gap,
+        ease: "linear",
+        onUpdate: (latestShift) => {
+          v.shift = latestShift;
+          draw();
+        },
+      });
+    }
+    maxAnim.current?.stop();
+    maxAnim.current = animate(v.max, peak, {
+      duration: 0.6,
+      ease: "easeOut",
+      onUpdate: (latestMax) => {
+        v.max = latestMax;
+        draw();
+      },
+    });
+    draw();
+  }, [rates]);
+
+  useLayoutEffect(() => {
+    return () => {
+      shiftAnim.current?.stop();
+      maxAnim.current?.stop();
+    };
+  }, []);
 
   if (rates.length < 2) {
     return (

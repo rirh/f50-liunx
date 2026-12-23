@@ -20,7 +20,6 @@ import {
   type ExternalToast,
   type ToasterProps,
 } from "sonner";
-import { playToastRipple } from "@/components/liquid-glass/toast-ripple";
 import { cn } from "@/lib/utils";
 
 export type ToastType =
@@ -287,7 +286,18 @@ export function ToastCard({
 
   useEffect(() => {
     const card = cardRef.current;
-    if (ripple && card && !reduced) return playToastRipple(card);
+    if (!ripple || !card || reduced) return;
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    void import("@/components/liquid-glass/toast-ripple").then(
+      ({ playToastRipple }) => {
+        if (!cancelled) stop = playToastRipple(card);
+      },
+    );
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
   }, [cardRef, ripple, toastId, reduced]);
 
   return (

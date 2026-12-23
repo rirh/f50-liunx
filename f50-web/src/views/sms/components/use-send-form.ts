@@ -1,15 +1,21 @@
 import { useMemo, useState } from "react";
+import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import type { JobStatus } from "@/lib/jobs";
 import { ApiError } from "@/lib/ubus";
+import {
+  getCardSummary,
+  simKeys,
+  startSmsWindow,
+} from "@/views/cellular/sim/api";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
-import { toast } from "@/components/ui/toast";
 import { z } from "zod";
 import { sendSms, smsKeys } from "../api";
 import { NUMBER_RE, smsTextProblem } from "../lib/encoding";
+import { useConversations } from "../queries";
 import type { SendResult } from "../types";
 
 const schema = (callingCode: string) =>
@@ -30,7 +36,8 @@ export type SendValues = z.infer<ReturnType<typeof schema>>;
 
 /**
  * The send form both the composer and the new-message dialog use: validation as f50d checks it, the send job's
- * id while it runs, f50d's field errors on their fields.
+ * id while it runs, f50d's field errors on their fields. Automatically wraps sends in a fast temporary 4G window
+ * when the active SIM does not support 5G SA SMS.
  */
 export function useSendForm(
   number: string,
@@ -38,6 +45,13 @@ export function useSendForm(
   callingCode = "",
 ) {
   const qc = useQueryClient();
+  const conversations = useConversations();
+  const cardSummary = useQuery({
+    queryKey: simKeys.cardSummary,
+    queryFn: getCardSummary,
+    staleTime: 30_000,
+    retry: false,
+  });
   const form = useForm<SendValues>({
     resolver: zodResolver(useMemo(() => schema(callingCode), [callingCode])),
     defaultValues: { number, text: "" },
@@ -45,8 +59,20 @@ export function useSendForm(
   const [job, setJob] = useState<{ id: string; number: string } | null>(null);
   const [running, setRunning] = useState(false);
 
+  const transport = conversations.data?.pages[0]?.transport;
+  const needs4gWindow =
+    cardSummary.data?.sa_sms_supported === false || transport?.ready === false;
+
   const send = useMutation({
-    mutationFn: (v: SendValues) => sendSms(v.number.trim(), v.text),
+    mutationFn: (v: SendValues) =>
+      needs4gWindow
+        ? startSmsWindow({
+            number: v.number.trim(),
+            code: v.text,
+            wait_reply: false,
+            hold_seconds: 15,
+          })
+        : sendSms(v.number.trim(), v.text),
     onSuccess: (r, v) => {
       setJob({ id: r.job, number: v.number.trim() });
       setRunning(true);

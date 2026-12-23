@@ -70,6 +70,10 @@ export interface CardProfile {
   renew_note: string;
   renew_sms_number: string;
   renew_sms_code: string;
+  bound_imei?: string;
+  auto_apply_imei?: boolean;
+  sa_sms_supported?: boolean | null;
+  sa_sms_reason?: string;
   notes: string;
 }
 
@@ -180,5 +184,9 @@ export interface SimCardSummary {
   activated_at: string;
   expires_at: string;
   remind_days: number;
+  bound_imei?: string;
+  auto_apply_imei?: boolean;
+  sa_sms_supported?: boolean | null;
+  sa_sms_reason?: string;
   first_seen_at: number;
 }

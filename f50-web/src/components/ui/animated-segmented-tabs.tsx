@@ -1,7 +1,7 @@
 import * as React from "react";
-import "@/hooks/use-motion";
+import { APPLE_EASE, prefersReducedMotion } from "@/hooks/use-motion";
 import { cn } from "@/lib/utils";
-import { gsap } from "gsap";
+import { animate } from "motion/react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import {
   Tooltip,
@@ -47,6 +47,7 @@ export function AnimatedSegmentedTabs<TValue extends string = string>({
   const triggerRefs = React.useRef(new Map<string, HTMLButtonElement>());
   const valueRef = React.useRef(value);
   const hasMeasuredRef = React.useRef(false);
+  const animRef = React.useRef<{ stop: () => void } | null>(null);
   const optionValues = React.useMemo(
     () => options.map((option) => option.value).join("\u0000"),
     [options],
@@ -68,15 +69,17 @@ export function AnimatedSegmentedTabs<TValue extends string = string>({
   );
 
   const moveHighlight = React.useCallback(
-    (nextValue: string, animate: boolean) => {
+    (nextValue: string, shouldAnimate: boolean) => {
       const list = listRef.current;
       const highlight = highlightRef.current;
       const activeTrigger = triggerRefs.current.get(nextValue);
 
       if (!list || !highlight) return;
+      animRef.current?.stop();
+      animRef.current = null;
+
       if (!activeTrigger) {
-        gsap.killTweensOf(highlight);
-        gsap.set(highlight, { opacity: 0 });
+        highlight.style.opacity = "0";
         hasMeasuredRef.current = false;
         return;
       }
@@ -89,17 +92,18 @@ export function AnimatedSegmentedTabs<TValue extends string = string>({
         opacity: 1,
       };
 
-      gsap.killTweensOf(highlight);
-      if (!animate || !hasMeasuredRef.current || prefersReducedMotion()) {
-        gsap.set(highlight, nextState);
+      if (!shouldAnimate || !hasMeasuredRef.current || prefersReducedMotion()) {
+        highlight.style.transform = `translate3d(${nextState.x}px, ${nextState.y}px, 0)`;
+        highlight.style.width = `${nextState.width}px`;
+        highlight.style.height = `${nextState.height}px`;
+        highlight.style.opacity = "1";
         hasMeasuredRef.current = true;
         return;
       }
 
-      gsap.to(highlight, {
-        ...nextState,
+      animRef.current = animate(highlight, nextState, {
         duration: 0.42,
-        ease: "apple",
+        ease: APPLE_EASE,
       });
     },
     [],
@@ -125,12 +129,9 @@ export function AnimatedSegmentedTabs<TValue extends string = string>({
   }, [moveHighlight, optionValues]);
 
   React.useEffect(() => {
-    const highlight = highlightRef.current;
-
     return () => {
-      if (highlight) {
-        gsap.killTweensOf(highlight);
-      }
+      animRef.current?.stop();
+      animRef.current = null;
     };
   }, []);
 
@@ -200,12 +201,5 @@ export function AnimatedSegmentedTabs<TValue extends string = string>({
       </TabsPrimitive.List>
       {children}
     </TabsPrimitive.Root>
-  );
-}
-
-function prefersReducedMotion() {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 }

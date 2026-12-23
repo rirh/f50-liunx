@@ -146,6 +146,7 @@ pub(crate) fn ruleset(s: &Spec) -> String {
     // sockets are router-originated even when only LAN traffic is proxied.
     let _ = writeln!(t, "\tchain output {{\n\t\ttype route hook output priority mangle; policy accept;");
     let _ = writeln!(t, "\t\tmeta mark {mark:#x} return");
+    let _ = writeln!(t, "\t\toifname \"sipa_eth1\" return");
     let source = if s.intercept_router { "" } else { "meta skuid \"dnsmasq\" " };
     let _ = writeln!(t, "\t\t{source}{dns4} return");
     let _ = writeln!(t, "\t\t{source}{dns6} return");
@@ -182,6 +183,7 @@ pub(crate) fn block_ruleset(s: &Spec) -> String {
     if s.intercept_router {
         let _ = writeln!(t, "\tchain output {{\n\t\ttype filter hook output priority filter; policy accept;");
         let _ = writeln!(t, "\t\tmeta mark {mark:#x} return");
+        let _ = writeln!(t, "\t\toifname \"sipa_eth1\" return");
         for b in bypass {
             let _ = writeln!(t, "\t\t{b}");
         }

@@ -1,16 +1,19 @@
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { Card } from "@/components/ui/card";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { prefersReducedMotion } from "@/hooks/use-motion";
+import {
+  APPLE_EASE,
+  APPLE_IN_OUT,
+  prefersReducedMotion,
+} from "@/hooks/use-motion";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { useGSAP } from "@gsap/react";
-import { gsap } from "gsap";
 import { ChevronRightIcon } from "lucide-react";
+import { animate, stagger } from "motion/react";
 
 /**
  * A foldable card of rows (a subscription's nodes, the local nodes, a 策略组): the header is a title and one plain
@@ -42,55 +45,83 @@ export function NodeGroup({
   const body = useRef<HTMLDivElement>(null);
   // the last state drawn: a run with the same `open` (the first, or StrictMode's second) sets it without a fold
   const drawn = useRef<boolean | null>(null);
-  useGSAP(
-    () => {
-      const el = body.current;
-      if (!el) return;
-      const first = drawn.current === null || drawn.current === open;
-      drawn.current = open;
-      const still = prefersReducedMotion();
-      if (!open) {
-        if (first || still) gsap.set(el, { height: 0, autoAlpha: 0 });
-        else
-          gsap.to(el, {
-            height: 0,
-            autoAlpha: 0,
-            duration: 0.42,
-            ease: "appleInOut",
-            overwrite: true,
-          });
-        return;
-      }
-      if (still) {
-        gsap.set(el, { clearProps: "height,opacity,visibility" });
-        return;
-      }
-      if (!first)
-        gsap.fromTo(
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const first = drawn.current === null || drawn.current === open;
+    drawn.current = open;
+    const still = prefersReducedMotion();
+    const stops: Array<{ stop: () => void }> = [];
+
+    if (!open) {
+      if (first || still) {
+        el.style.height = "0px";
+        el.style.opacity = "0";
+        el.style.visibility = "hidden";
+      } else {
+        const ctrl = animate(
           el,
-          { height: el.offsetHeight },
+          { height: [el.offsetHeight, 0], opacity: [1, 0] },
           {
-            height: "auto",
-            autoAlpha: 1,
-            duration: 0.5,
-            ease: "appleInOut",
-            overwrite: true,
-            clearProps: "height,opacity,visibility",
+            duration: 0.42,
+            ease: APPLE_IN_OUT,
+            onComplete: () => {
+              el.style.visibility = "hidden";
+            },
           },
         );
-      gsap.from(el.querySelectorAll("[data-tile]"), {
-        autoAlpha: 0,
-        y: 8,
-        scale: 0.985,
-        duration: 0.6,
-        ease: "apple",
-        delay: first ? 0 : 0.06,
-        stagger: { amount: 0.24 },
-        clearProps: "opacity,visibility,transform",
-      });
-    },
-    { dependencies: [open], scope: body },
-  );
+        stops.push(ctrl);
+      }
+      return () => stops.forEach((c) => c.stop());
+    }
+
+    el.style.visibility = "";
+    if (still) {
+      el.style.height = "";
+      el.style.opacity = "";
+      return;
+    }
+
+    if (!first) {
+      const startHeight = el.offsetHeight;
+      el.style.height = "auto";
+      const targetHeight = el.offsetHeight;
+      el.style.height = `${startHeight}px`;
+      const ctrl = animate(
+        el,
+        { height: [startHeight, targetHeight], opacity: [0, 1] },
+        {
+          duration: 0.5,
+          ease: APPLE_IN_OUT,
+          onComplete: () => {
+            el.style.height = "";
+            el.style.opacity = "";
+          },
+        },
+      );
+      stops.push(ctrl);
+    } else {
+      el.style.height = "";
+      el.style.opacity = "";
+    }
+
+    const tiles = Array.from(el.querySelectorAll<HTMLElement>("[data-tile]"));
+    if (tiles.length > 0) {
+      const step = tiles.length > 1 ? 0.24 / (tiles.length - 1) : 0;
+      const tileCtrl = animate(
+        tiles,
+        { opacity: [0, 1], y: [8, 0], scale: [0.985, 1] },
+        {
+          duration: 0.6,
+          ease: APPLE_EASE,
+          delay: stagger(step, { startDelay: first ? 0 : 0.06 }),
+        },
+      );
+      stops.push(tileCtrl);
+    }
+
+    return () => stops.forEach((c) => c.stop());
+  }, [open]);
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} asChild>
       <Card

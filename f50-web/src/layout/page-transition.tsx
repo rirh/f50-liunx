@@ -1,8 +1,8 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import "@/hooks/use-motion";
-import { gsap } from "gsap";
+import { APPLE_EASE, prefersReducedMotion } from "@/hooks/use-motion";
+import { animate } from "motion/react";
 
-/** The page's scroll area; a new route fades and rises in on Apple's ease (one-template's DashboardPageTransition). */
+/** The page's scroll area; a new route fades and rises in on Apple's ease. */
 export function PageTransition({
   children,
   routeKey,
@@ -14,25 +14,21 @@ export function PageTransition({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    gsap.killTweensOf(el);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      gsap.set(el, { autoAlpha: 1, clearProps: "transform" });
+    if (prefersReducedMotion()) {
+      el.style.opacity = "1";
+      el.style.transform = "";
       return;
     }
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        el,
-        { autoAlpha: 0, y: 10 },
-        {
-          autoAlpha: 1,
-          y: 0,
-          duration: 0.5,
-          ease: "apple",
-          clearProps: "transform,opacity,visibility",
-        },
-      );
-    }, el);
-    return () => ctx.revert();
+    const controls = animate(
+      el,
+      { opacity: [0, 1], y: [10, 0] },
+      { duration: 0.45, ease: APPLE_EASE },
+    );
+    return () => {
+      controls.stop();
+      el.style.opacity = "";
+      el.style.transform = "";
+    };
   }, [routeKey]);
   return (
     <div

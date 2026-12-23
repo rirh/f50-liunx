@@ -28,8 +28,25 @@ export const getCardDetails = () => f50<SimCardDetails>("f50.card", "get");
 export const getCardSummary = () =>
   f50<SimCardSummary | null>("f50.card", "summary");
 export const setCardProfile = (
-  args: Partial<CardProfile> & { card_key?: string },
-) => f50<SimCardDetails>("f50.card", "set_profile", args);
+  args: Partial<Omit<CardProfile, "sa_sms_supported">> & {
+    card_key?: string;
+    sa_sms_supported?: "auto" | "yes" | "no" | boolean | null;
+  },
+) => {
+  const { sa_sms_supported, ...rest } = args;
+  const payload: Record<string, unknown> = { ...rest };
+  if (sa_sms_supported !== undefined) {
+    payload.sa_sms_supported =
+      sa_sms_supported === true
+        ? "yes"
+        : sa_sms_supported === false
+          ? "no"
+          : sa_sms_supported === null
+            ? "auto"
+            : sa_sms_supported;
+  }
+  return f50<SimCardDetails>("f50.card", "set_profile", payload);
+};
 
 export type ScheduleUpdate = Partial<RenewalSchedule> & {
   card_key?: string;
@@ -71,4 +88,5 @@ export const startSmsWindow = (args?: {
   number?: string;
   code?: string;
   label?: string;
+  wait_reply?: boolean;
 }) => f50<JobStarted>("f50.card", "sms_window", args ?? {});

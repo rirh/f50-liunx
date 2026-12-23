@@ -139,6 +139,10 @@ const PROFILE_FIELDS: &[Field] = &[
     Field::opt("renew_note", Rule::Body { max_chars: 1000 }),
     Field::opt("renew_sms_number", Rule::Word { re: r"|\+?[0-9]{3,20}", max: 21 }),
     Field::opt("renew_sms_code", Rule::Text { max_bytes: 80, max_chars: 40 }),
+    Field::opt("bound_imei", Rule::Word { re: r"|[0-9]{15}", max: 15 }),
+    Field::opt("auto_apply_imei", Rule::Bool),
+    Field::opt("sa_sms_supported", Rule::Enum(&["auto", "yes", "no"])),
+    Field::opt("sa_sms_reason", Rule::Text { max_bytes: 240, max_chars: 120 }),
     Field::opt("notes", Rule::Body { max_chars: 1000 }),
 ];
 
@@ -188,10 +192,11 @@ const RENEWAL_DEL_FIELDS: &[Field] = &[
 ];
 
 const SMS_WINDOW_FIELDS: &[Field] = &[
-    Field::opt("hold_seconds", Rule::Int { min: 15, max: 300 }),
+    Field::opt("hold_seconds", Rule::Int { min: 5, max: 300 }),
     Field::opt("number", Rule::Word { re: r"|\+?[0-9]{3,20}", max: 21 }),
-    Field::opt("code", Rule::Text { max_bytes: 120, max_chars: 60 }),
+    Field::opt("code", Rule::Body { max_chars: 1000 }),
     Field::opt("label", Rule::Text { max_bytes: 80, max_chars: 40 }),
+    Field::opt("wait_reply", Rule::Bool),
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -237,6 +242,10 @@ pub(crate) struct CardProfile {
     pub renew_note: String,
     pub renew_sms_number: String,
     pub renew_sms_code: String,
+    pub bound_imei: String,
+    pub auto_apply_imei: bool,
+    pub sa_sms_supported: Option<bool>,
+    pub sa_sms_reason: String,
     pub notes: String,
 }
 
@@ -258,6 +267,10 @@ impl Default for CardProfile {
             renew_note: String::new(),
             renew_sms_number: String::new(),
             renew_sms_code: String::new(),
+            bound_imei: String::new(),
+            auto_apply_imei: true,
+            sa_sms_supported: None,
+            sa_sms_reason: String::new(),
             notes: String::new(),
         }
     }
@@ -1233,7 +1246,7 @@ async fn execute_renewal_sms(
         let txt = code.to_owned();
         let spec = JobSpec::new("f50.card auto_renew", "sms-window", Duration::from_secs(420)).not_cancellable();
         let job = inner.jobs.start(spec, move |ctx| async move {
-            run_sms_window(&worker, &ctx, 75, num, txt, "定时续期".to_owned()).await
+            run_sms_window(&worker, &ctx, 45, num, txt, "定时续期".to_owned(), true).await
         })?;
         wait_job(inner, &job, Duration::from_secs(360)).await
     } else {
@@ -1269,15 +1282,73 @@ pub(crate) async fn run_scheduler(inner: Arc<Inner>, shutdown: CancellationToken
         if now < MIN_VALID_UNIX {
             continue;
         }
-        let active_key = { inner.card.lock().await.active_key.clone() };
-        let key = match active_key {
-            Some(k) => k,
-            None => {
-                let (k, real_id, _, _) = resolve_identity(&inner).await;
-                let _ = ensure_record(&inner, &k, real_id).await;
-                k
+        let (key, real_id, ident_reply, _) = resolve_identity(&inner).await;
+        let rec = ensure_record(&inner, &key, real_id).await;
+
+        // 1. Dynamic SIM -> IMEI pairing: if the active SIM has a bound IMEI with auto-apply enabled
+        //    and the modem currently reports a different IMEI, apply it automatically once per boot/card.
+        if real_id && rec.profile.auto_apply_imei && rec.profile.bound_imei.len() == 15 {
+            let cur_imei = ident_reply["ident"]["imei"].as_str().unwrap_or_default();
+            let slot = ident_reply["slot"].as_u64().unwrap_or(1);
+            if !cur_imei.is_empty() && cur_imei != rec.profile.bound_imei {
+                static APPLIED: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+                let pair = (key.clone(), rec.profile.bound_imei.clone());
+                let should_apply = APPLIED
+                    .lock()
+                    .map(|mut g| {
+                        if g.as_ref() == Some(&pair) {
+                            false
+                        } else {
+                            *g = Some(pair);
+                            true
+                        }
+                    })
+                    .unwrap_or(false);
+                if should_apply {
+                    tracing::info!(
+                        card = %key,
+                        slot,
+                        from = %cur_imei,
+                        to = %rec.profile.bound_imei,
+                        "card: auto-applying bound IMEI"
+                    );
+                    let _ = inner
+                        .call("f50.modem", "set_imei", json!({ "slot": slot, "imei": rec.profile.bound_imei }))
+                        .await;
+                }
             }
-        };
+        }
+
+        // 2. Auto-record 5G SA SMS capability from live transport diagnostics.
+        if real_id
+            && let Ok(m) = inner.call("f50.modem", "status", json!({})).await
+            && m["rat"].as_str() == Some("sa")
+            && m["registered"].as_bool() == Some(true)
+            && let Ok(list) = inner.call("f50.sms", "list", json!({ "page": 1, "per_page": 1 })).await
+        {
+            let tr = &list["transport"];
+            if let Some(ready) = tr["ready"].as_bool() {
+                let reason = if ready {
+                    String::new()
+                } else {
+                    format!(
+                        "5G SA: IMS={}, CS={}, NAS=({},{})",
+                        tr["ims_reg"].as_u64().map_or("?".to_owned(), |v| v.to_string()),
+                        tr["cs_stat"].as_u64().map_or("?".to_owned(), |v| v.to_string()),
+                        tr["nas_available"].as_u64().map_or("?".to_owned(), |v| v.to_string()),
+                        tr["nas_allowed"].as_u64().map_or("?".to_owned(), |v| v.to_string()),
+                    )
+                };
+                if rec.profile.sa_sms_supported != Some(ready) || rec.profile.sa_sms_reason != reason {
+                    let mut state = inner.card.lock().await;
+                    if let Some(entry) = state.cards.get_mut(&key) {
+                        entry.profile.sa_sms_supported = Some(ready);
+                        entry.profile.sa_sms_reason = reason;
+                        let _ = store::save(&inner.dir, FILE, &*state).await;
+                    }
+                }
+            }
+        }
 
         let (today_day, year, month, day, hour, minute) = local_parts(now, &inner.tz_path);
         let today_str = date(today_day);
@@ -1374,6 +1445,10 @@ pub(crate) fn object(inner: &Arc<Inner>) -> Object {
                         "activated_at": r.profile.activated_at,
                         "expires_at": r.profile.expires_at,
                         "remind_days": r.profile.remind_days,
+                        "bound_imei": r.profile.bound_imei,
+                        "auto_apply_imei": r.profile.auto_apply_imei,
+                        "sa_sms_supported": r.profile.sa_sms_supported,
+                        "sa_sms_reason": r.profile.sa_sms_reason,
                         "first_seen_at": r.first_seen_at,
                     }),
                     None => json!(null),
@@ -1503,6 +1578,25 @@ pub(crate) fn object(inner: &Arc<Inner>) -> Object {
                     }
                     if let Some(v) = p.str("renew_sms_code") {
                         prof.renew_sms_code = v.trim().to_owned();
+                    }
+                    if let Some(v) = p.str("bound_imei") {
+                        prof.bound_imei = v.trim().to_owned();
+                    }
+                    if let Some(v) = p.bool("auto_apply_imei") {
+                        prof.auto_apply_imei = v;
+                    }
+                    if let Some(v) = p.str("sa_sms_supported") {
+                        prof.sa_sms_supported = match v {
+                            "yes" => Some(true),
+                            "no" => Some(false),
+                            _ => None,
+                        };
+                        if prof.sa_sms_supported != Some(false) {
+                            prof.sa_sms_reason.clear();
+                        }
+                    }
+                    if let Some(v) = p.str("sa_sms_reason") {
+                        prof.sa_sms_reason = v.trim().to_owned();
                     }
                     if let Some(v) = p.str("notes") {
                         prof.notes = v.trim().to_owned();
@@ -1695,7 +1789,8 @@ pub(crate) fn object(inner: &Arc<Inner>) -> Object {
                         JobSpec::new("f50.card run_renewal", "sms-window", Duration::from_secs(420)).not_cancellable();
                     let job = i.jobs.start(spec, move |ctx| async move {
                         let res =
-                            run_sms_window(&worker, &ctx, 75, num.clone(), txt.clone(), "立即续期".to_owned()).await;
+                            run_sms_window(&worker, &ctx, 45, num.clone(), txt.clone(), "立即续期".to_owned(), true)
+                                .await;
                         let err_msg = res.as_ref().err().map(ToString::to_string);
                         {
                             let mut state = worker.card.lock().await;
@@ -1933,15 +2028,18 @@ pub(crate) fn object(inner: &Arc<Inner>) -> Object {
             move |p| {
                 let i = i.clone();
                 async move {
-                    let hold_seconds = u64::try_from(p.int("hold_seconds").unwrap_or(75)).unwrap_or(75);
                     let number = p.str("number").unwrap_or_default().trim().to_owned();
                     let code = p.str("code").unwrap_or_default().trim().to_owned();
+                    let default_hold = if !number.is_empty() && !code.is_empty() { 15 } else { 18 };
+                    let hold_seconds =
+                        u64::try_from(p.int("hold_seconds").unwrap_or(default_hold)).unwrap_or(default_hold as u64);
+                    let wait_reply = p.bool("wait_reply").unwrap_or(false);
                     let label = p.str("label").map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&code).to_owned();
                     let worker = i.clone();
                     let spec =
                         JobSpec::new("f50.card sms_window", "sms-window", Duration::from_secs(420)).not_cancellable();
                     let job = i.jobs.start(spec, move |ctx| async move {
-                        run_sms_window(&worker, &ctx, hold_seconds, number, code, label).await
+                        run_sms_window(&worker, &ctx, hold_seconds, number, code, label, wait_reply).await
                     })?;
                     Ok(json!({ "job": job }))
                 }
@@ -1983,6 +2081,26 @@ async fn sync_sms_quiet(inner: &Inner, ctx: &JobCtx) {
     }
 }
 
+async fn wait_lte_ready(inner: &Inner, ctx: &JobCtx) {
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while Instant::now() < deadline {
+        if let Ok(m) = inner.call("f50.modem", "status", json!({})).await
+            && m["rat"].as_str() == Some("lte")
+            && m["registered"].as_bool() == Some(true)
+            && m["restarting"].as_bool() != Some(true)
+        {
+            ctx.log("4G LTE registered");
+            return;
+        }
+        sleep(Duration::from_secs(1)).await;
+    }
+    ctx.log("4G LTE wait elapsed; continuing");
+}
+
+async fn sms_total_count(inner: &Inner) -> u64 {
+    inner.call("f50.sms", "unread", json!({})).await.ok().and_then(|v| v["total"].as_u64()).unwrap_or(0)
+}
+
 async fn run_sms_window(
     inner: &Inner,
     ctx: &JobCtx,
@@ -1990,6 +2108,7 @@ async fn run_sms_window(
     number: String,
     code: String,
     label: String,
+    wait_reply: bool,
 ) -> Result<Value> {
     let lock_info = inner.call("f50.lock", "get", json!({})).await?;
     let prev_mode = lock_info["requested_mode"]
@@ -2000,6 +2119,8 @@ async fn run_sms_window(
 
     let mut switched = false;
     let work_res: Result<(bool, bool)> = async {
+        let initial_total = sms_total_count(inner).await;
+
         if prev_mode != "4g" {
             ctx.log(format!("switching network mode from {prev_mode} to 4g"));
             let res = inner.call("f50.lock", "set", json!({ "kind": "mode", "value": "4g" })).await?;
@@ -2007,13 +2128,10 @@ async fn run_sms_window(
             if let Some(job) = res["job"].as_str() {
                 wait_job(inner, job, Duration::from_secs(90)).await?;
             }
-            ctx.log("waiting for 4G registration to settle");
-            sleep(Duration::from_secs(8)).await;
+            wait_lte_ready(inner, ctx).await;
         } else {
             ctx.log("modem is already in 4g mode");
         }
-
-        sync_sms_quiet(inner, ctx).await;
 
         let mut sent_cmd = false;
         let mut reply_seen = false;
@@ -2026,10 +2144,10 @@ async fn run_sms_window(
                 || code.eq_ignore_ascii_case("CXTC")
                 || code == "108";
 
-            ctx.log(format!("sending SMS command {code} to {number}"));
+            ctx.log(format!("sending SMS to {number}"));
             let now = unix_now();
             let job = queue_sms(inner, &number, &code).await?;
-            {
+            if wait_reply {
                 let mut state = inner.card.lock().await;
                 let entry = state.cards.entry(key.clone()).or_default();
                 entry.last_command = Some(CommandRecord {
@@ -2052,28 +2170,44 @@ async fn run_sms_window(
             wait_job(inner, &job, Duration::from_secs(45)).await?;
             sent_cmd = true;
 
-            ctx.log(format!("waiting up to {hold_seconds}s for carrier reply"));
+            if wait_reply {
+                ctx.log(format!("waiting up to {hold_seconds}s for carrier reply"));
+                let deadline = Instant::now() + Duration::from_secs(hold_seconds);
+                while Instant::now() < deadline {
+                    sleep(Duration::from_secs(3)).await;
+                    let state = inner.card.lock().await;
+                    let got = state.cards.get(&key).is_some_and(|rec| {
+                        rec.last_reply.as_ref().is_some_and(|r| r.at >= now)
+                            || rec.plan_reply.as_ref().is_some_and(|r| r.at >= now)
+                    });
+                    drop(state);
+                    if got {
+                        reply_seen = true;
+                        ctx.log("reply captured; settling for 2s before restoring mode");
+                        sleep(Duration::from_secs(2)).await;
+                        sync_sms_quiet(inner, ctx).await;
+                        break;
+                    }
+                }
+            } else {
+                ctx.log("SMS sent; restoring previous mode immediately");
+            }
+        } else {
+            sync_sms_quiet(inner, ctx).await;
+            ctx.log(format!("polling up to {hold_seconds}s for buffered SMS"));
             let deadline = Instant::now() + Duration::from_secs(hold_seconds);
             while Instant::now() < deadline {
-                sleep(Duration::from_secs(5)).await;
-                let state = inner.card.lock().await;
-                let got = state.cards.get(&key).is_some_and(|rec| {
-                    rec.last_reply.as_ref().is_some_and(|r| r.at >= now)
-                        || rec.plan_reply.as_ref().is_some_and(|r| r.at >= now)
-                });
-                drop(state);
-                if got {
+                let cur_total = sms_total_count(inner).await;
+                if cur_total > initial_total {
                     reply_seen = true;
-                    ctx.log("reply captured; settling for 5s before restoring mode");
-                    sleep(Duration::from_secs(5)).await;
+                    ctx.log("new SMS arrived; settling 3s for remaining parts");
+                    sleep(Duration::from_secs(3)).await;
                     sync_sms_quiet(inner, ctx).await;
                     break;
                 }
+                sleep(Duration::from_secs(3)).await;
+                sync_sms_quiet(inner, ctx).await;
             }
-        } else {
-            ctx.log(format!("holding 4G window for {hold_seconds}s to receive buffered SMS"));
-            sleep(Duration::from_secs(hold_seconds)).await;
-            sync_sms_quiet(inner, ctx).await;
         }
 
         Ok((sent_cmd, reply_seen))

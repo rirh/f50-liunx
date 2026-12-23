@@ -4,6 +4,7 @@ import { Group, Row } from "@/components/f50/grouped-list";
 import { JobProgress } from "@/components/f50/job-progress";
 import { KvList } from "@/components/f50/kv-list";
 import { QueryState } from "@/components/f50/query-state";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui/card";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
 import { copyText } from "@/lib/clipboard";
@@ -21,7 +23,7 @@ import { errorMessage, formatTime } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { getIdentity } from "../../signal/api";
-import { setImei } from "../api";
+import { setCardProfile, setImei, simKeys } from "../api";
 import { maskIccid, maskPhone } from "../presets";
 import type { SimCardDetails, SimStatus } from "../types";
 
@@ -97,6 +99,25 @@ export function ImeiCard({
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  const saveCard = useMutation({
+    mutationFn: setCardProfile,
+    onSuccess: (next) => {
+      qc.setQueryData(simKeys.card, next);
+      void qc.invalidateQueries({ queryKey: simKeys.cardSummary });
+      toast.success(t("cellular.sim.imei.bindSaved"));
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const activeImei =
+    (identity.data?.imeis
+      ? identity.data.imeis[sim.active - 1]
+      : identity.data?.ident?.imei) ??
+    card?.imei ??
+    null;
+  const boundImei = card?.profile.bound_imei ?? "";
+  const autoApplyImei = card?.profile.auto_apply_imei ?? true;
+  const saSms = card?.profile.sa_sms_supported ?? null;
+  const saSmsReason = card?.profile.sa_sms_reason ?? "";
   const slots = sim.slot2_supported ? ([1, 2] as const) : ([1] as const);
   const busy = sim.busy || save.isPending || job?.running;
   const valid = validImei(imei);
@@ -170,6 +191,115 @@ export function ImeiCard({
             </Row>
             <Row label={t("cellular.sim.card.firstSeen")}>
               {card.first_seen_at ? formatTime(card.first_seen_at) : "—"}
+            </Row>
+          </Group>
+        )}
+
+        {card && (
+          <Group title={t("cellular.sim.imei.boundTitle")}>
+            <Row label={t("cellular.sim.imei.boundImei")} mono>
+              <div className="flex flex-wrap items-center gap-2">
+                <span>
+                  {boundImei || t("cellular.sim.imei.unbound")}
+                </span>
+                {activeImei && activeImei !== boundImei && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={saveCard.isPending}
+                    onClick={() =>
+                      saveCard.mutate({
+                        card_key: card.card_key,
+                        bound_imei: activeImei,
+                        auto_apply_imei: autoApplyImei,
+                      })
+                    }
+                  >
+                    {t("cellular.sim.imei.bindCurrent")}
+                  </Button>
+                )}
+                {boundImei && activeImei && boundImei !== activeImei && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    disabled={busy}
+                    onClick={() =>
+                      save.mutate({ slot: sim.active, imei: boundImei })
+                    }
+                  >
+                    {t("cellular.sim.imei.applyBound")}
+                  </Button>
+                )}
+                {boundImei && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={saveCard.isPending}
+                    onClick={() =>
+                      saveCard.mutate({
+                        card_key: card.card_key,
+                        bound_imei: "",
+                      })
+                    }
+                  >
+                    {t("cellular.sim.imei.clearBind")}
+                  </Button>
+                )}
+              </div>
+            </Row>
+            <Row label={t("cellular.sim.imei.autoApply")}>
+              <Switch
+                checked={autoApplyImei}
+                disabled={saveCard.isPending}
+                onCheckedChange={(checked) =>
+                  saveCard.mutate({
+                    card_key: card.card_key,
+                    auto_apply_imei: checked,
+                  })
+                }
+              />
+            </Row>
+            <Row label={t("cellular.sim.imei.saSms")}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  variant={
+                    saSms === true
+                      ? "secondary"
+                      : saSms === false
+                        ? "destructive"
+                        : "outline"
+                  }
+                >
+                  {saSms === true
+                    ? t("cellular.sim.imei.saSmsSupported")
+                    : saSms === false
+                      ? t("cellular.sim.imei.saSmsUnsupported")
+                      : t("cellular.sim.imei.saSmsUnknown")}
+                </Badge>
+                {saSmsReason && (
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {saSmsReason}
+                  </span>
+                )}
+                {saSms !== null && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={saveCard.isPending}
+                    onClick={() =>
+                      saveCard.mutate({
+                        card_key: card.card_key,
+                        sa_sms_supported: "auto",
+                      })
+                    }
+                  >
+                    {t("cellular.sim.imei.saSmsReset")}
+                  </Button>
+                )}
+              </div>
             </Row>
           </Group>
         )}

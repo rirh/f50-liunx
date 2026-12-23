@@ -1,33 +1,42 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { startSmsWindow } from "@/views/cellular/sim/api";
-import { useMutation } from "@tanstack/react-query";
+import {
+  getCardSummary,
+  simKeys,
+  startSmsWindow,
+} from "@/views/cellular/sim/api";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useAtom, useSetAtom } from "jotai";
 import {
   BellRingIcon,
-  ClockIcon,
   ListFilterIcon,
   PenSquareIcon,
-  RadioIcon,
   RefreshCwIcon,
   TerminalSquareIcon,
 } from "lucide-react";
 import { PushDialog } from "./push-dialog";
 import { RemoteDialog } from "./remote-dialog";
-import { useSyncSms } from "../queries";
+import { useConversations, useSyncSms } from "../queries";
 import { composeOpenAtom, filterAtom, smsWindowJobIdAtom } from "../store/sms";
 
 /**
- * The list column's header actions, icons only (their names in the tooltip): unread only, sync, temporary 4G pull,
- * scheduled sync, Telegram push, SMS remote control, new message.
+ * The list column's header actions, icons only (their names in the tooltip): unread only, sync (automatically uses a
+ * fast temporary 4G window when the active SIM does not support 5G SA SMS), Telegram push, SMS remote control,
+ * new message.
  */
 export function SmsActions() {
   const sync = useSyncSms();
+  const conversations = useConversations();
+  const cardSummary = useQuery({
+    queryKey: simKeys.cardSummary,
+    queryFn: getCardSummary,
+    staleTime: 30_000,
+    retry: false,
+  });
   const setCompose = useSetAtom(composeOpenAtom);
   const setWindowJobId = useSetAtom(smsWindowJobIdAtom);
   const [pushOpen, setPushOpen] = useState(false);
@@ -35,14 +44,23 @@ export function SmsActions() {
   const [filter, setFilter] = useAtom(filterAtom);
   const unreadOnly = filter === "unread";
 
+  const transport = conversations.data?.pages[0]?.transport;
+  const needs4gWindow =
+    cardSummary.data?.sa_sms_supported === false || transport?.ready === false;
+
   const pull4g = useMutation({
-    mutationFn: () => startSmsWindow({ hold_seconds: 60 }),
+    mutationFn: () => startSmsWindow({ hold_seconds: 18 }),
     onSuccess: (res) => {
       setWindowJobId(res.job);
       toast.success(t("sms.transport.temp4gStarted"));
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+
+  const syncing = sync.isPending || pull4g.isPending;
+  const syncTitle = needs4gWindow
+    ? t("sms.actions.pull4g")
+    : t("sms.actions.sync");
 
   return (
     <div className="flex shrink-0 items-center">
@@ -65,37 +83,13 @@ export function SmsActions() {
         variant="ghost"
         size="icon-sm"
         className="rounded-full"
-        title={t("sms.actions.sync")}
-        aria-label={t("sms.actions.sync")}
-        disabled={sync.isPending}
-        aria-busy={sync.isPending}
-        onClick={() => sync.mutate()}
+        title={syncTitle}
+        aria-label={syncTitle}
+        disabled={syncing}
+        aria-busy={syncing}
+        onClick={() => (needs4gWindow ? pull4g.mutate() : sync.mutate())}
       >
-        <RefreshCwIcon className={cn(sync.isPending && "animate-spin")} />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="rounded-full"
-        title={t("sms.actions.pull4g")}
-        aria-label={t("sms.actions.pull4g")}
-        disabled={pull4g.isPending}
-        aria-busy={pull4g.isPending}
-        onClick={() => pull4g.mutate()}
-      >
-        <RadioIcon className={cn(pull4g.isPending && "animate-pulse")} />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="rounded-full"
-        title={t("sms.actions.schedule")}
-        aria-label={t("sms.actions.schedule")}
-        asChild
-      >
-        <Link to="/tools/cron">
-          <ClockIcon />
-        </Link>
+        <RefreshCwIcon className={cn(syncing && "animate-spin")} />
       </Button>
       <Button
         variant="ghost"
