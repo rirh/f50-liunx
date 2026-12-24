@@ -32,6 +32,7 @@ mod socks;
 mod status;
 mod subs;
 mod supervisor;
+mod tuning;
 mod uplink;
 
 use std::collections::HashMap;
@@ -45,6 +46,7 @@ use f50_core::rpc::Object;
 use f50_core::{Result, fsx};
 use f50_platform::Platform;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -78,7 +80,7 @@ impl Default for ProxyConfig {
             mixed_port: 17890,
             tproxy_port: 17892,
             mark: 0xff,
-            supervise_every: Duration::from_secs(5),
+            supervise_every: Duration::from_secs(2),
             lan_interface: "lan".into(),
             lan_bridge: "br-lan".into(),
             service: "f50-proxy".into(),
@@ -110,6 +112,7 @@ impl Proxy {
             tracing::info!("the proxy engine's token was made");
         }
         let profile = profile::load(&dir.join("profile.json"));
+        let _ = tuning::apply(&platform);
         if fsx::read_opt(&dir.join("log_level")).ok().flatten().is_none() {
             let _ = fsx::write_atomic(
                 &dir.join("log_level"),
@@ -137,11 +140,13 @@ impl Proxy {
                 delays: HashMap::new(),
                 retry_at: None,
             }),
+            upstream: watch::Sender::new(None),
             ops: tokio::sync::Mutex::new(()),
             refresh: tokio::sync::Mutex::new(()),
             probes: probes::Probes::default(),
             socks_sent: tokio::sync::Mutex::new(None),
         });
+        inner.publish_upstream(&inner.lock());
         let proxy = Proxy { inner };
         tracker.spawn(supervisor::run(proxy.clone(), shutdown));
         Ok(proxy)
@@ -168,6 +173,11 @@ impl Proxy {
     pub fn local_proxy(&self) -> Option<SocketAddr> {
         (self.inner.lock().phase == Phase::Running)
             .then(|| SocketAddr::from(([127, 0, 0, 1], self.inner.cfg.mixed_port)))
+    }
+
+    /// The configured mixed listener to dial, including fail-closed periods. For readiness use `local_proxy`.
+    pub fn upstream(&self) -> watch::Receiver<Option<SocketAddr>> {
+        self.inner.upstream.subscribe()
     }
 
     pub(crate) fn profile_view(&self) -> Value {

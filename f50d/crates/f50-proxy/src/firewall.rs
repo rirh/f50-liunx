@@ -13,13 +13,14 @@
 //! fw4 reloads only its own table (`inet fw4`), so a firewall reload leaves this one alone.
 
 use std::fmt::Write as _;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 use std::time::Duration;
 
 use f50_core::exec::Cmd;
 use f50_core::rpc::matches;
 use f50_core::{Result, fsx};
-use f50_platform::Platform;
+use f50_platform::{CAPTURE_CT_MARK, Platform};
 
 pub(crate) const TABLE: &str = "f50_proxy";
 /// The mark the interception sets; the policy rule delivers it locally.
@@ -66,6 +67,10 @@ pub(crate) struct Spec {
     pub tproxy_port: u16,
     /// The engine's own mark.
     pub mark: u32,
+    /// Leading unconditional direct IPv4 CIDRs bypassed in kernel nftables.
+    pub direct_v4: Vec<String>,
+    /// Leading unconditional direct IPv6 CIDRs bypassed in kernel nftables.
+    pub direct_v6: Vec<String>,
 }
 
 /// An interface name nft may quote: IFNAMSIZ, no quote or blank.
@@ -75,6 +80,181 @@ pub(crate) fn ifname_ok(s: &str) -> bool {
 
 pub(crate) fn mac_ok(s: &str) -> bool {
     matches("[0-9a-f]{2}(:[0-9a-f]{2}){5}", s)
+}
+
+fn parse_cidr(s: &str) -> Option<(bool, String)> {
+    let (addr, prefix) = s.trim().split_once('/')?;
+    if let Ok(ip) = addr.parse::<Ipv4Addr>() {
+        let p: u8 = prefix.parse().ok()?;
+        return (p <= 32).then(|| (false, format!("{ip}/{p}")));
+    }
+    if let Ok(ip) = addr.parse::<Ipv6Addr>() {
+        let p: u8 = prefix.parse().ok()?;
+        return (p <= 128).then(|| (true, format!("{ip}/{p}")));
+    }
+    None
+}
+
+fn strip_comment(line: &str) -> &str {
+    let mut quote: Option<u8> = None;
+    for (i, b) in line.bytes().enumerate() {
+        match (quote, b) {
+            (None, b'"' | b'\'') => quote = Some(b),
+            (Some(q), b) if q == b => quote = None,
+            (None, b'#') => return &line[..i],
+            _ => {}
+        }
+    }
+    line
+}
+
+fn unquote(s: &str) -> Option<&str> {
+    let s = s.trim();
+    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        let inner = &s[1..s.len() - 1];
+        return (!inner.contains('"')).then_some(inner);
+    }
+    if s.len() >= 2 && s.starts_with('\'') && s.ends_with('\'') {
+        let inner = &s[1..s.len() - 1];
+        return (!inner.contains('\'')).then_some(inner);
+    }
+    (!s.is_empty()).then_some(s)
+}
+
+#[derive(Default)]
+struct RuleItem {
+    cidrs: Vec<String>,
+    outbound: Option<String>,
+    other_key: bool,
+    in_cidr_list: bool,
+}
+
+impl RuleItem {
+    fn feed_kv(&mut self, rest: &str) {
+        self.in_cidr_list = false;
+        let Some((key, val)) = rest.split_once(':') else {
+            self.other_key = true;
+            return;
+        };
+        let key = key.trim();
+        let val = val.trim();
+        match key {
+            "ip_cidr" => {
+                if val.is_empty() {
+                    self.in_cidr_list = true;
+                } else if let Some(inner) = val.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+                    for part in inner.split(',') {
+                        let part = part.trim();
+                        if part.is_empty() {
+                            continue;
+                        }
+                        match unquote(part) {
+                            Some(cidr) => self.cidrs.push(cidr.to_owned()),
+                            None => self.other_key = true,
+                        }
+                    }
+                } else if val.starts_with('[') || val.starts_with('{') {
+                    self.other_key = true;
+                } else if let Some(cidr) = unquote(val) {
+                    self.cidrs.push(cidr.to_owned());
+                } else {
+                    self.other_key = true;
+                }
+            }
+            "outbound" => match unquote(val) {
+                Some(out) if self.outbound.is_none() => self.outbound = Some(out.to_owned()),
+                _ => self.other_key = true,
+            },
+            _ => self.other_key = true,
+        }
+    }
+
+    fn flush(self, v4: &mut Vec<String>, v6: &mut Vec<String>) -> bool {
+        if self.other_key || self.outbound.as_deref() != Some("direct") || self.cidrs.is_empty() {
+            return false;
+        }
+        for raw in self.cidrs {
+            let Some((is_v6, cidr)) = parse_cidr(&raw) else {
+                continue;
+            };
+            let dst = if is_v6 { &mut *v6 } else { &mut *v4 };
+            if !dst.contains(&cidr) {
+                dst.push(cidr);
+            }
+        }
+        true
+    }
+}
+
+/// Extracts leading unconditional `ip_cidr` rules whose `outbound` is `direct` from the YAML
+/// `rules:` section, stopping at the first non-direct rule or any rule using `action`, `rule_set`,
+/// `domain`, `domain_suffix`, or other match keys.
+pub(crate) fn extract_early_direct_cidrs(yaml: &str) -> (Vec<String>, Vec<String>) {
+    let mut v4 = Vec::new();
+    let mut v6 = Vec::new();
+    let mut in_rules = false;
+    let mut item_indent: Option<usize> = None;
+    let mut current: Option<RuleItem> = None;
+
+    for raw in yaml.lines() {
+        let stripped = strip_comment(raw).trim_end();
+        let trimmed = stripped.trim_start();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent = stripped.len() - trimmed.len();
+        if !in_rules {
+            if indent == 0 && trimmed == "rules:" {
+                in_rules = true;
+            }
+            continue;
+        }
+        if indent == 0 && !trimmed.starts_with('-') {
+            break;
+        }
+        if let Some(base) = item_indent
+            && indent < base
+        {
+            break;
+        }
+
+        let is_item_start =
+            item_indent.is_none_or(|base| indent == base) && (trimmed == "-" || trimmed.starts_with("- "));
+        if is_item_start {
+            if let Some(prev) = current.take()
+                && !prev.flush(&mut v4, &mut v6)
+            {
+                return (v4, v6);
+            }
+            item_indent.get_or_insert(indent);
+            let mut item = RuleItem::default();
+            let after = trimmed.strip_prefix('-').unwrap_or("").trim();
+            if !after.is_empty() {
+                item.feed_kv(after);
+            }
+            current = Some(item);
+            continue;
+        }
+
+        let Some(item) = current.as_mut() else {
+            break;
+        };
+        if item.in_cidr_list
+            && let Some(after) = trimmed.strip_prefix("- ")
+        {
+            match unquote(after) {
+                Some(cidr) => item.cidrs.push(cidr.to_owned()),
+                None => item.other_key = true,
+            }
+        } else {
+            item.feed_kv(trimmed);
+        }
+    }
+
+    if let Some(last) = current {
+        let _ = last.flush(&mut v4, &mut v6);
+    }
+    (v4, v6)
 }
 
 fn list(items: impl IntoIterator<Item = String>) -> String {
@@ -107,6 +287,13 @@ fn write_sets(t: &mut String, s: &Spec) {
     let _ = writeln!(t, "\t}}");
 }
 
+fn write_capture_rule(t: &mut String, verdict: &str) {
+    let _ = writeln!(
+        t,
+        "\t\tiifname @lan_if meta l4proto tcp ct direction original ct mark & {CAPTURE_CT_MARK:#x} != 0 {verdict}"
+    );
+}
+
 /// The whole `nft -f` file: the old table removed (made first so the delete never fails) and the new one.
 pub(crate) fn ruleset(s: &Spec) -> String {
     let mut t = String::new();
@@ -114,22 +301,53 @@ pub(crate) fn ruleset(s: &Spec) -> String {
     let mark = s.mark;
     write_sets(&mut t, s);
 
+    let direct4: Vec<String> =
+        s.direct_v4.iter().filter_map(|c| parse_cidr(c).filter(|(is_v6, _)| !is_v6).map(|(_, c)| c)).collect();
+    let direct6: Vec<String> =
+        s.direct_v6.iter().filter_map(|c| parse_cidr(c).filter(|(is_v6, _)| *is_v6).map(|(_, c)| c)).collect();
+    if !direct4.is_empty() {
+        let _ = writeln!(
+            t,
+            "\tset direct4 {{\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\tauto-merge\n\t\telements = {{ {} }}\n\t}}",
+            direct4.join(", ")
+        );
+    }
+    if !direct6.is_empty() {
+        let _ = writeln!(
+            t,
+            "\tset direct6 {{\n\t\ttype ipv6_addr\n\t\tflags interval\n\t\tauto-merge\n\t\telements = {{ {} }}\n\t}}",
+            direct6.join(", ")
+        );
+    }
+
     let dns4 = format!(
         "meta nfproto ipv4 meta l4proto {{ tcp, udp }} th dport 53 fib daddr type != local meta mark set {FWMARK:#x}"
     );
     let dns6 = format!(
         "meta nfproto ipv6 meta l4proto {{ tcp, udp }} th dport 53 fib daddr type != local meta mark set {FWMARK:#x}"
     );
-    let bypass = ["fib daddr type local return", "ip daddr @bypass4 return", "ip6 daddr @bypass6 return"];
+    let mut bypass: Vec<&str> = Vec::with_capacity(5);
+    bypass.push("fib daddr type local return");
+    bypass.push("ip daddr @bypass4 return");
+    if !direct4.is_empty() {
+        bypass.push("ip daddr @direct4 return");
+    }
+    bypass.push("ip6 daddr @bypass6 return");
+    if !direct6.is_empty() {
+        bypass.push("ip6 daddr @direct6 return");
+    }
 
     let _ = writeln!(t, "\tchain prerouting {{\n\t\ttype filter hook prerouting priority mangle; policy accept;");
     let _ = writeln!(t, "\t\tmeta mark {mark:#x} return");
     let _ = writeln!(t, "\t\tiifname != \"lo\" iifname != @lan_if return");
     let _ = writeln!(t, "\t\tiifname \"lo\" meta mark != {FWMARK:#x} return");
     let _ = writeln!(t, "\t\tiifname @lan_if ether saddr @bypass_mac return");
+    // Capture selects new connections before mangle. Leave their original direction to REDIRECT,
+    // including subsequent packets whose destination has not yet been rewritten by conntrack.
+    write_capture_rule(&mut t, "return");
     let _ = writeln!(t, "\t\t{dns4} tproxy ip to 127.0.0.1:{port} accept");
     let _ = writeln!(t, "\t\t{dns6} tproxy ip6 to [::1]:{port} accept");
-    for b in bypass {
+    for b in &bypass {
         let _ = writeln!(t, "\t\t{b}");
     }
     let _ = writeln!(
@@ -151,7 +369,7 @@ pub(crate) fn ruleset(s: &Spec) -> String {
     let _ = writeln!(t, "\t\t{source}{dns4} return");
     let _ = writeln!(t, "\t\t{source}{dns6} return");
     if s.intercept_router {
-        for b in bypass {
+        for b in &bypass {
             let _ = writeln!(t, "\t\t{b}");
         }
         let _ = writeln!(t, "\t\tmeta l4proto {{ tcp, udp }} meta mark set {FWMARK:#x}");
@@ -169,6 +387,13 @@ pub(crate) fn block_ruleset(s: &Spec) -> String {
     write_sets(&mut t, s);
 
     let bypass = ["fib daddr type local return", "ip daddr @bypass4 return", "ip6 daddr @bypass6 return"];
+
+    // REDIRECT delivers captured WAN requests locally, so they never reach the forward kill-switch.
+    let _ = writeln!(t, "\tchain prerouting {{\n\t\ttype filter hook prerouting priority mangle; policy accept;");
+    let _ = writeln!(t, "\t\tmeta mark {mark:#x} return");
+    let _ = writeln!(t, "\t\tiifname @lan_if ether saddr @bypass_mac return");
+    write_capture_rule(&mut t, "drop");
+    let _ = writeln!(t, "\t}}");
 
     let _ = writeln!(t, "\tchain forward {{\n\t\ttype filter hook forward priority filter; policy accept;");
     let _ = writeln!(t, "\t\tmeta mark {mark:#x} return");
@@ -278,6 +503,8 @@ mod tests {
             intercept_router: true,
             tproxy_port: 17892,
             mark: 255,
+            direct_v4: vec![],
+            direct_v6: vec![],
         }
     }
 
@@ -342,5 +569,94 @@ mod tests {
         assert!(ifname_ok("br-lan") && ifname_ok("usb0") && ifname_ok("wlan0.1"));
         assert!(!ifname_ok("") && !ifname_ok("a b") && !ifname_ok("x\"") && !ifname_ok("abcdefghijklmnop"));
         assert!(mac_ok("aa:bb:cc:00:11:22") && !mac_ok("AA:BB:CC:00:11:22") && !mac_ok("aa:bb:cc:00:11"));
+    }
+
+    #[test]
+    fn extract_early_direct_cidrs_default_yaml() {
+        let (v4, v6) = extract_early_direct_cidrs(include_str!("default.yaml"));
+        assert_eq!(v4, vec!["17.0.0.0/8"]);
+        assert_eq!(v6, vec!["2620:149::/32", "2403:300::/32", "2a01:b740::/32"]);
+    }
+
+    #[test]
+    fn extract_early_direct_cidrs_stops_at_barriers_and_validates() {
+        let yaml = r#"
+rules:
+  - ip_cidr: ["17.0.0.0/8", "1.2.3.0/24", "invalid/99", "not-a-cidr"]
+    outbound: direct
+  - ip_cidr:
+      - 2620:149::/32
+      - '17.0.0.0/8'
+    outbound: "direct" # trailing comment
+  - action: resolve
+  - ip_cidr: ["8.8.8.0/24"]
+    outbound: direct
+"#;
+        let (v4, v6) = extract_early_direct_cidrs(yaml);
+        assert_eq!(v4, vec!["17.0.0.0/8", "1.2.3.0/24"]);
+        assert_eq!(v6, vec!["2620:149::/32"]);
+
+        let non_direct_first = r#"
+rules:
+  - ip_cidr: ["17.0.0.0/8"]
+    outbound: proxy
+  - ip_cidr: ["1.2.3.0/24"]
+    outbound: direct
+"#;
+        assert_eq!(extract_early_direct_cidrs(non_direct_first), (vec![], vec![]));
+
+        let rule_set_barrier = r#"
+rules:
+  - ip_cidr: ["17.0.0.0/8"]
+    outbound: direct
+  - rule_set: ["geoip-cn"]
+    outbound: direct
+  - ip_cidr: ["1.2.3.0/24"]
+    outbound: direct
+"#;
+        assert_eq!(extract_early_direct_cidrs(rule_set_barrier), (vec!["17.0.0.0/8".into()], vec![]));
+
+        let conditional_rule = r#"
+rules:
+  - ip_cidr: ["17.0.0.0/8"]
+    port: 443
+    outbound: direct
+  - ip_cidr: ["1.2.3.0/24"]
+    outbound: direct
+"#;
+        assert_eq!(extract_early_direct_cidrs(conditional_rule), (vec![], vec![]));
+    }
+
+    #[test]
+    fn ruleset_with_direct_cidrs() {
+        let s = Spec {
+            direct_v4: vec!["17.0.0.0/8".into(), "bad/33".into()],
+            direct_v6: vec!["2A01:B740::/32".into(), "nope".into()],
+            ..spec()
+        };
+        let t = ruleset(&s);
+        assert!(
+            t.contains(
+                "\tset direct4 {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\tauto-merge\n\t\telements = { 17.0.0.0/8 }\n\t}\n"
+            ),
+            "{t}"
+        );
+        assert!(
+            t.contains(
+                "\tset direct6 {\n\t\ttype ipv6_addr\n\t\tflags interval\n\t\tauto-merge\n\t\telements = { 2a01:b740::/32 }\n\t}\n"
+            ),
+            "{t}"
+        );
+        assert!(!t.contains("bad/33") && !t.contains("nope"));
+        assert!(t.contains("\t\tip daddr @bypass4 return\n\t\tip daddr @direct4 return\n"));
+        assert!(t.contains("\t\tip6 daddr @bypass6 return\n\t\tip6 daddr @direct6 return\n"));
+        // Both prerouting and output (intercept_router=true) include the direct returns.
+        assert_eq!(t.matches("ip daddr @direct4 return").count(), 2);
+        assert_eq!(t.matches("ip6 daddr @direct6 return").count(), 2);
+        assert_eq!(t.matches('{').count(), t.matches('}').count());
+
+        // When empty, direct4/direct6 sets and rules are omitted.
+        let empty = ruleset(&spec());
+        assert!(!empty.contains("direct4") && !empty.contains("direct6"));
     }
 }

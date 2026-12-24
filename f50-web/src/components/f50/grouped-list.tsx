@@ -34,7 +34,7 @@ export function Row({
   mono,
   wrap,
 }: {
-  label: string;
+  label: ReactNode;
   children: ReactNode;
   mono?: boolean;
   wrap?: boolean;

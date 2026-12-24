@@ -17,6 +17,7 @@ help:
 	  '  make build           f50d（aarch64 静态）、代理引擎和网页' \
 	  '  make f50d            只构建 f50d' \
 	  '  make proxy           只构建代理引擎 f50-proxy（one-node 客户端内核，linux/arm64）' \
+	  '  make capture         只构建抓包引擎 f50-capture（linux/arm64）' \
 	  '  make web             只构建网页（f50-web/dist）' \
 	  '  make kernel          用 docker 构建 5.4 内核和模块到 out/（install 需要）' \
 	  '  make kernel-mainline 构建主线内核和 UMS9620 参考设备树，供移植调试' \
@@ -28,6 +29,7 @@ help:
 	  '  make test            f50d 和代理引擎的单元测试 + 格式和 clippy + 网页 lint 和类型检查' \
 	  '  make test-f50d       只跑 f50d 单元测试' \
 	  '  make test-proxy      只跑代理引擎的 Go 测试' \
+	  '  make test-capture    只跑抓包引擎的 Go 测试' \
 	  '  make lint            只做格式、clippy 和网页 lint' \
 	  '  make test-installer  安装器和镜像的 Python 测试' \
 	  '  make test-all        以上全部' \
@@ -36,6 +38,7 @@ help:
 	  '  make deploy          部署 f50d、代理引擎和网页' \
 	  '  make deploy-f50d     更新 f50d 和设备流量计数所需的防火墙规则' \
 	  '  make deploy-proxy    只换代理引擎并重启它' \
+	  '  make deploy-capture  只换抓包引擎并重启它' \
 	  '  make deploy-web      只部署网页到 /www' \
 	  '  make deploy-reboot   部署后整机重启（AT 通道进程也换成新版本）' \
 	  '' \

@@ -1,7 +1,7 @@
 {
   "name": "f50-web",
   "private": true,
-  "version": "26.1223.1750",
+  "version": "26.1224.1123",
   "type": "module",
   "scripts": {
     "dev": "vite",

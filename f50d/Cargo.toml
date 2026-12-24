@@ -16,13 +16,14 @@ members = [
     "crates/f50-system",
     "crates/f50-hw",
     "crates/f50-proxy",
+    "crates/f50-capture",
     "crates/f50-assist",
     "crates/f50-api",
     "crates/f50d",
 ]
 
 [workspace.package]
-version = "26.1223.1750"
+version = "26.1224.1123"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -42,6 +43,7 @@ f50-net = { path = "crates/f50-net" }
 f50-system = { path = "crates/f50-system" }
 f50-hw = { path = "crates/f50-hw" }
 f50-proxy = { path = "crates/f50-proxy" }
+f50-capture = { path = "crates/f50-capture" }
 f50-assist = { path = "crates/f50-assist" }
 f50-api = { path = "crates/f50-api" }
 

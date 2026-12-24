@@ -40,6 +40,7 @@ pub struct Services {
     pub system: f50_system::System,
     pub hw: f50_hw::Hw,
     pub proxy: f50_proxy::Proxy,
+    pub capture: f50_capture::Capture,
     pub assist: f50_assist::Assist,
 }
 
@@ -64,6 +65,7 @@ impl Api {
         public.extend(s.system.objects());
         public.extend(s.hw.objects());
         public.extend(s.proxy.objects());
+        public.extend(s.capture.objects());
         public.extend(s.assist.objects());
         public.push(s.jobs.object());
         public.push(f50_at::terminal::object(s.at.clone(), s.jobs.clone(), &s.paths));

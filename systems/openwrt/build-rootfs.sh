@@ -107,6 +107,7 @@ done
 # of the overlays out of the image. Built here (the same build as `make f50d`), or with F50_PREBUILT=1 taken as built.
 F50D_BIN=$TOP/f50d/target/aarch64-unknown-linux-musl/release/f50d
 F50_PROXY_BIN=$TOP/f50-proxy/dist/f50-proxy-linux-arm64
+F50_CAPTURE_BIN=$TOP/f50-capture/dist/f50-capture-linux-arm64
 if [ "${F50_PREBUILT:-0}" = 1 ]; then
     [ -x "$F50D_BIN" ] || { echo "F50_PREBUILT=1 but f50d is not built: $F50D_BIN (make f50d)" >&2; exit 1; }
 else
@@ -127,6 +128,15 @@ if [ "${F50_PROXY:-1}" != 0 ]; then
         make -C "$TOP/f50-proxy" device VERSION="${F50_VERSION:-dev}" >/dev/null || exit 1
     fi
     set -- "$@" -v "$F50_PROXY_BIN":/in/f50-proxy:ro
+fi
+if [ "${F50_CAPTURE:-1}" != 0 ]; then
+    if [ "${F50_PREBUILT:-0}" = 1 ]; then
+        [ -f "$F50_CAPTURE_BIN" ] || { echo "F50_PREBUILT=1 but the capture engine is not built: $F50_CAPTURE_BIN (make capture; F50_CAPTURE=0 builds without it)" >&2; exit 1; }
+    else
+        command -v go >/dev/null || { echo "the capture engine needs Go (F50_CAPTURE=0 builds without it)" >&2; exit 1; }
+        make -C "$TOP/f50-capture" device VERSION="${F50_VERSION:-dev}" >/dev/null || exit 1
+    fi
+    set -- "$@" -v "$F50_CAPTURE_BIN":/in/f50-capture:ro
 fi
 # the web console (f50-web's build, `make web`), served from /www; F50_WEB= builds the image without it
 F50_WEB=${F50_WEB-$TOP/f50-web/dist}
@@ -394,7 +404,7 @@ rm -rf $R/lib/modules/6.* $R/boot
 # f50d in place of the shell layer of the overlays (before the manifest: it changes the image)
 [ -x /in/f50d ] || { echo "f50d is not built" >&2; exit 1; }
 apk add coreutils-install >/dev/null
-F50_PROXY_BIN=$([ -f /in/f50-proxy ] && echo /in/f50-proxy) sh /in/f50d-openwrt/install.sh $R /in/f50d /in/f50d-openwrt $([ -f /in/f50-web/index.html ] && echo /in/f50-web)
+F50_PROXY_BIN=$([ -f /in/f50-proxy ] && echo /in/f50-proxy) F50_CAPTURE_BIN=$([ -f /in/f50-capture ] && echo /in/f50-capture) sh /in/f50d-openwrt/install.sh $R /in/f50d /in/f50d-openwrt $([ -f /in/f50-web/index.html ] && echo /in/f50-web)
 # The manifest of the image: every file it holds, with type, mode, owner, size and sha256 (scripts/release/image-manifest.py has
 # the format and makes the same lines from the tarball; make-release.sh holds the two against each other). The next
 # update reads it to tell the files of the image from those of the user. Last, when nothing in $R changes any more.

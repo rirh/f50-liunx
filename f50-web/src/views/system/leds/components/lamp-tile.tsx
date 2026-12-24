@@ -1,5 +1,6 @@
-import { type CSSProperties, useState } from "react";
-import { Slider } from "@/components/ui/slider";
+import { type CSSProperties } from "react";
+import { Card } from "@/components/ui/card";
+import { GlassSlider } from "@/components/ui/glass-slider";
 import { type Key, t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -51,22 +52,19 @@ export function LampTile({
   const dim = useLedSet(
     lamp === "network" ? "network_brightness" : "wifi_brightness",
   );
-  // the value under the finger while dragging; null shows the device's own
-  const [drag, setDrag] = useState<number | null>(null);
   const shown =
     toggle.isPending && toggle.variables != null
       ? toggle.variables === "1"
       : on;
   const level =
-    drag ??
-    (dim.isPending && dim.variables ? Number(dim.variables) : brightness);
+    dim.isPending && dim.variables ? Number(dim.variables) : brightness;
   const { icon: Icon, color } = LAMP[lamp];
   const name = t(LAMP[lamp].label);
   // 0 when off; on, from a faint wash at 1 % to a strong glow at 100 % (non-dimmable lamps glow fully)
   const glow = shown ? (dimmable ? 0.12 + (level / 100) * 0.58 : 0.6) : 0;
 
   return (
-    <section
+    <Card
       style={
         {
           "--lamp": color,
@@ -74,7 +72,7 @@ export function LampTile({
           "--halo": `${Math.round(glow * 40)}px`,
         } as CSSProperties
       }
-      className="relative isolate flex flex-col gap-4 overflow-hidden rounded-2xl bg-card p-5 transition-colors"
+      className="isolate gap-4 p-5 transition-colors"
     >
       {/* the lamp's light: a wash from the icon's corner, its strength the brightness */}
       <div
@@ -123,33 +121,30 @@ export function LampTile({
       </div>
 
       {dimmable && (
-        <div
-          className={cn(
-            "flex items-center gap-3 transition-opacity",
-            !shown && "opacity-45",
-          )}
-        >
-          <SunDimIcon
-            aria-hidden
-            className="size-4 shrink-0 text-muted-foreground"
-          />
-          <Slider
+        <div className={cn("transition-opacity", !shown && "opacity-45")}>
+          <GlassSlider
             min={1}
             max={100}
             step={1}
-            value={[level]}
+            value={level}
+            continuous={false}
             disabled={!shown || dim.isPending}
             aria-label={t("system.leds.lamps.brightnessLabel", { lamp: name })}
-            onValueChange={([v]) => setDrag(v)}
-            onValueCommit={([v]) => {
-              setDrag(null);
+            startIcon={
+              <SunDimIcon
+                aria-hidden
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+            }
+            endIcon={
+              <SunIcon
+                aria-hidden
+                className="size-5 shrink-0 text-muted-foreground"
+              />
+            }
+            onValueChange={(v) => {
               if (v !== brightness) dim.mutate(String(v));
             }}
-            className="[&_[data-slot=slider-range]]:bg-(--lamp) [&_[data-slot=slider-thumb]]:size-5 [&_[data-slot=slider-thumb]]:border-0 [&_[data-slot=slider-thumb]]:shadow-md [&_[data-slot=slider-track]]:h-1.5 [&_[data-slot=slider-track]]:bg-foreground/10"
-          />
-          <SunIcon
-            aria-hidden
-            className="size-5 shrink-0 text-muted-foreground"
           />
         </div>
       )}
@@ -158,6 +153,6 @@ export function LampTile({
         {t(LAMP[lamp].description)}
         {lamp === "wifi" && t("system.leds.lamps.offNote")}
       </p>
-    </section>
+    </Card>
   );
 }

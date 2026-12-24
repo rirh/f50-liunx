@@ -99,12 +99,18 @@ async fn daemon() -> Result<()> {
         &tracker,
         shutdown.clone(),
     )?;
+    let capture = f50_capture::Capture::start(
+        f50_capture::CaptureConfig::default(),
+        platform.clone(),
+        &tracker,
+        shutdown.clone(),
+    )?;
 
     // the helpers call the published methods: the table is theirs once the API is assembled
     let table: f50_assist::Table = Arc::new(OnceLock::new());
     let assist = f50_assist::Assist::start(&paths, table.clone(), jobs.clone(), &tracker, shutdown.clone())?;
 
-    let services = Services { at, jobs, paths, modem, data, sms, net, system, hw, proxy, assist };
+    let services = Services { at, jobs, paths, modem, data, sms, net, system, hw, proxy, capture, assist };
     let acl = Arc::new(OnceLock::new());
     let internal =
         vec![services.data.proto_object(), internal::object(services.net.clone(), services.data.clone(), acl.clone())];
@@ -127,7 +133,8 @@ async fn daemon() -> Result<()> {
     if cfg.adbd {
         services.net.adbd_stop();
     }
-    // nothing stays intercepted without the daemon that supervises the proxy engine
+    // nothing stays intercepted without the daemon that supervises the proxy and capture engines
+    services.capture.shutdown().await;
     services.proxy.shutdown().await;
     tracker.close();
     if tokio::time::timeout(DRAIN, tracker.wait()).await.is_err() {

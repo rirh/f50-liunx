@@ -65,9 +65,9 @@ fn clean_name(s: Option<&str>) -> Option<String> {
 impl Proxy {
     pub(crate) async fn set(&self, c: SetChange) -> Result<Value> {
         let ops = self.inner.ops.lock().await;
-        let (was_enabled, routing, active) = {
+        let (was_enabled, routing, active, old_selected) = {
             let st = self.inner.lock();
-            (st.profile.enabled, st.profile.routing, st.profile.active_config.clone())
+            (st.profile.enabled, st.profile.routing, st.profile.active_config.clone(), st.profile.selected.clone())
         };
         if let Some(id) = &c.active_config {
             self.inner.prepare_config(&ops, id).await?;
@@ -97,10 +97,30 @@ impl Proxy {
                 p.ensure_live_rules()
             })
             .await?;
-        let enabled = self.inner.lock().profile.enabled;
+        let (enabled, phase, started, new_routing, new_active, new_selected) = {
+            let st = self.inner.lock();
+            (
+                st.profile.enabled,
+                st.phase,
+                st.started,
+                st.profile.routing,
+                st.profile.active_config.clone(),
+                st.profile.selected.clone(),
+            )
+        };
         if enabled != was_enabled {
             tracing::info!(enabled, "proxy switched");
             self.inner.apply(&ops).await?;
+        } else if enabled
+            && phase == Phase::Running
+            && started
+            && new_routing == routing
+            && new_active == active
+            && new_selected != old_selected
+        {
+            if !self.inner.try_hot_switch().await {
+                self.inner.reapply(&ops, &before).await?;
+            }
         } else {
             self.inner.reapply(&ops, &before).await?;
         }

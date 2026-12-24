@@ -70,10 +70,11 @@ dependencies = [
 
 [[package]]
 name = "f50-api"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-assist",
  "f50-at",
+ "f50-capture",
  "f50-core",
  "f50-data",
  "f50-hw",
@@ -91,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "f50-assist"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-core",
  "regex",
@@ -104,7 +105,7 @@ dependencies = [
 
 [[package]]
 name = "f50-at"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-core",
  "libc",
@@ -117,8 +118,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "f50-capture"
+version = "26.1224.1123"
+dependencies = [
+ "f50-core",
+ "f50-platform",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "f50-core"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "libc",
  "regex",
@@ -131,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "f50-data"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-at",
  "f50-core",
@@ -148,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "f50-hw"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-core",
  "f50-platform",
@@ -163,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "f50-modem"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-at",
  "f50-core",
@@ -178,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "f50-net"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-core",
  "f50-platform",
@@ -193,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "f50-platform"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-core",
  "f50-ubus",
@@ -207,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "f50-proxy"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-core",
  "f50-platform",
@@ -220,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "f50-sms"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-at",
  "f50-core",
@@ -235,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "f50-system"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-core",
  "f50-platform",
@@ -250,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "f50-ubus"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "serde_json",
  "thiserror",
@@ -261,11 +275,12 @@ dependencies = [
 
 [[package]]
 name = "f50d"
-version = "26.1223.1750"
+version = "26.1224.1123"
 dependencies = [
  "f50-api",
  "f50-assist",
  "f50-at",
+ "f50-capture",
  "f50-core",
  "f50-data",
  "f50-hw",

@@ -62,14 +62,14 @@ export default function SimPage() {
 
             {tab === "plan" ? (
               cardQuery.data ? (
-                <div className="grid items-start gap-4 lg:grid-cols-2">
+                <div className="flex flex-col gap-4">
                   <PlanCard card={cardQuery.data} />
                   <RenewalCard card={cardQuery.data} />
                 </div>
               ) : (
                 <QueryState query={cardQuery} skeletonRows={6}>
                   {(card) => (
-                    <div className="grid items-start gap-4 lg:grid-cols-2">
+                    <div className="flex flex-col gap-4">
                       <PlanCard card={card} />
                       <RenewalCard card={card} />
                     </div>
@@ -77,10 +77,10 @@ export default function SimPage() {
                 </QueryState>
               )
             ) : (
-              <div className="grid items-start gap-4 lg:grid-cols-2">
+              <div className="flex flex-col gap-4">
+                <ImeiCard sim={sim} card={cardQuery.data} />
                 <SlotCard key={sim.default} sim={sim} />
                 <CardRadioCard sim={sim} />
-                <ImeiCard sim={sim} card={cardQuery.data} />
               </div>
             )}
           </div>

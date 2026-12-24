@@ -22,3 +22,4 @@ PM ?= pnpm
 
 F50D_BIN := f50d/target/aarch64-unknown-linux-musl/release/f50d
 F50_PROXY_BIN := f50-proxy/dist/f50-proxy-linux-arm64
+F50_CAPTURE_BIN := f50-capture/dist/f50-capture-linux-arm64

@@ -28,6 +28,7 @@ const m: Messages["nav"] = {
     locks: "Network locks",
     at: "AT terminal",
     shell: "Shell",
+    capture: "Packet capture",
     jobs: "Background jobs",
     logs: "System log",
     boot: "Boot",

@@ -125,7 +125,7 @@ export function ImeiCard({
   const canWrite = editSlot === sim.active && valid && !busy;
 
   return (
-    <Card className="lg:col-span-2">
+    <Card>
       <CardHeader>
         <CardTitle>{t("cellular.sim.imei.title")}</CardTitle>
         <CardAction>
@@ -150,58 +150,72 @@ export function ImeiCard({
         </CardAction>
       </CardHeader>
       <CardContent id="sim-imei-values" className="flex flex-col gap-4">
-        {card && (
-          <Group title={t("cellular.sim.card.hardwareTitle")}>
-            <Row label="ICCID" mono>
-              <span className="inline-flex items-center gap-1.5">
-                <span>
-                  {card.iccid
-                    ? unmasked
-                      ? card.iccid
-                      : maskIccid(card.iccid)
-                    : "—"}
-                </span>
-                {card.iccid && (
-                  <CopyIconBtn label="ICCID" value={card.iccid} />
-                )}
-              </span>
-            </Row>
-            <Row label={t("cellular.sim.card.ownNumber")} mono>
-              <span className="inline-flex items-center gap-1.5">
-                <span>
-                  {card.msisdn
-                    ? unmasked
-                      ? card.msisdn
-                      : maskPhone(card.msisdn)
-                    : t("cellular.sim.card.notRead")}
-                </span>
-                {card.msisdn && (
-                  <CopyIconBtn
-                    label={t("cellular.sim.card.ownNumber")}
-                    value={card.msisdn}
-                  />
-                )}
-              </span>
-            </Row>
-            <Row label="IMSI" mono>
-              <span className="inline-flex items-center gap-1.5">
-                <span>{card.imsi ?? "—"}</span>
-                {card.imsi && <CopyIconBtn label="IMSI" value={card.imsi} />}
-              </span>
-            </Row>
-            <Row label={t("cellular.sim.card.firstSeen")}>
-              {card.first_seen_at ? formatTime(card.first_seen_at) : "—"}
-            </Row>
-          </Group>
-        )}
+        <QueryState query={identity} skeletonRows={slots.length}>
+          {(d) => (
+            <KvList
+              items={slots.map((slot) => {
+                const value = d.imeis
+                  ? d.imeis[slot - 1]
+                  : d.slot === slot
+                    ? d.ident?.imei
+                    : null;
+                const original = d.original_imeis?.[slot - 1];
+                const active = slot === sim.active;
+                return {
+                  label: t(SLOT_LABEL[slot]),
+                  value: (
+                    <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {value ? (
+                          <span className="font-mono tabular-nums">
+                            {value}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            {t("cellular.sim.imei.unknown")}
+                          </span>
+                        )}
+                        {!active && value && (
+                          <span className="text-xs text-muted-foreground">
+                            {t("cellular.sim.imei.lastRead")}
+                          </span>
+                        )}
+                        {active && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            disabled={busy}
+                            aria-label={t("cellular.sim.imei.edit", {
+                              slot: t(SLOT_LABEL[slot]),
+                            })}
+                            onClick={() => setEditSlot(slot)}
+                          >
+                            {t("common.action.edit")}
+                          </Button>
+                        )}
+                      </div>
+                      {original && original !== value && (
+                        <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                          <span>{t("cellular.sim.imei.original")}</span>
+                          <span className="font-mono tabular-nums">
+                            {original}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ),
+                };
+              })}
+            />
+          )}
+        </QueryState>
 
         {card && (
           <Group title={t("cellular.sim.imei.boundTitle")}>
             <Row label={t("cellular.sim.imei.boundImei")} mono>
               <div className="flex flex-wrap items-center gap-2">
-                <span>
-                  {boundImei || t("cellular.sim.imei.unbound")}
-                </span>
+                <span>{boundImei || t("cellular.sim.imei.unbound")}</span>
                 {activeImei && activeImei !== boundImei && (
                   <Button
                     type="button"
@@ -304,68 +318,57 @@ export function ImeiCard({
           </Group>
         )}
 
-        <QueryState query={identity} skeletonRows={slots.length}>
-            {(d) => (
-              <KvList
-                items={slots.map((slot) => {
-                  const value = d.imeis
-                    ? d.imeis[slot - 1]
-                    : d.slot === slot
-                      ? d.ident?.imei
-                      : null;
-                  const original = d.original_imeis?.[slot - 1];
-                  const active = slot === sim.active;
-                  return {
-                    label: t(SLOT_LABEL[slot]),
-                    value: (
-                      <div className="flex flex-col gap-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          {value ? (
-                            <span className="font-mono tabular-nums">
-                              {value}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground">
-                              {t("cellular.sim.imei.unknown")}
-                            </span>
-                          )}
-                          {!active && value && (
-                            <span className="text-xs text-muted-foreground">
-                              {t("cellular.sim.imei.lastRead")}
-                            </span>
-                          )}
-                          {active && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={busy}
-                              aria-label={t("cellular.sim.imei.edit", {
-                                slot: t(SLOT_LABEL[slot]),
-                              })}
-                              onClick={() => setEditSlot(slot)}
-                            >
-                              {t("common.action.edit")}
-                            </Button>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-                          <span>{t("cellular.sim.imei.original")}</span>
-                          {original ? (
-                            <span className="font-mono tabular-nums">
-                              {original}
-                            </span>
-                          ) : (
-                            <span>{t("cellular.sim.imei.originalUnknown")}</span>
-                          )}
-                        </div>
-                      </div>
-                    ),
-                  };
-                })}
-              />
-            )}
-          </QueryState>
+        {card && (
+          <details className="rounded-xl bg-muted/40 px-3.5 py-2 text-xs">
+            <summary className="cursor-pointer font-medium text-muted-foreground select-none">
+              {t("cellular.sim.card.hardwareTitle")} (ICCID / IMSI)
+            </summary>
+            <div className="mt-2.5 flex flex-col gap-1.5 border-t border-border/60 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">ICCID</span>
+                <span className="inline-flex items-center gap-1 font-mono">
+                  {card.iccid
+                    ? unmasked
+                      ? card.iccid
+                      : maskIccid(card.iccid)
+                    : "—"}
+                  {card.iccid && (
+                    <CopyIconBtn label="ICCID" value={card.iccid} />
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">IMSI</span>
+                <span className="inline-flex items-center gap-1 font-mono">
+                  {card.imsi ?? "—"}
+                  {card.imsi && <CopyIconBtn label="IMSI" value={card.imsi} />}
+                </span>
+              </div>
+              {card.msisdn && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">
+                    {t("cellular.sim.card.ownNumber")}
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono">
+                    {unmasked ? card.msisdn : maskPhone(card.msisdn)}
+                    <CopyIconBtn
+                      label={t("cellular.sim.card.ownNumber")}
+                      value={card.msisdn}
+                    />
+                  </span>
+                </div>
+              )}
+              {card.first_seen_at ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">
+                    {t("cellular.sim.card.firstSeen")}
+                  </span>
+                  <span>{formatTime(card.first_seen_at)}</span>
+                </div>
+              ) : null}
+            </div>
+          </details>
+        )}
       </CardContent>
       {job && (
         <CardContent>

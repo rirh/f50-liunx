@@ -27,6 +27,7 @@ export default {
     locks: "网络锁定",
     at: "AT 终端",
     shell: "命令行",
+    capture: "网络抓包",
     jobs: "后台任务",
     logs: "系统日志",
     boot: "启动",

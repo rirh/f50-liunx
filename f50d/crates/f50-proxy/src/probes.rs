@@ -21,7 +21,7 @@ use crate::client::Engine;
 use crate::request::PROBE_TIMEOUT_MS;
 
 /// Probes with the engine at once, across every caller. Small: each `url` probe is a temporary node connection.
-pub(crate) const PROBE_CONCURRENCY: usize = 3;
+pub(crate) const PROBE_CONCURRENCY: usize = 6;
 /// An idle group leaves one slot available for a node test or failover.
 pub(crate) const GROUP_PROBE_CONCURRENCY: usize = PROBE_CONCURRENCY - 1;
 

@@ -30,6 +30,10 @@ use f50_ubus::Client;
 
 pub use bus::CALL_TIMEOUT;
 
+/// Conntrack bit reserved for LAN TCP connections owned by transparent capture.
+/// This is separate from the packet marks used for proxy policy routing.
+pub const CAPTURE_CT_MARK: u32 = 0x4000_0000;
+
 /// The platform handle every capability gets. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Platform {

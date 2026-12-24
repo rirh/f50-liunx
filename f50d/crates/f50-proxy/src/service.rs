@@ -18,6 +18,7 @@ use f50_platform::Platform;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::ProxyConfig;
@@ -76,6 +77,7 @@ pub(crate) struct Inner {
     /// The applied nft file.
     pub nft_file: PathBuf,
     pub state: Mutex<State>,
+    pub upstream: watch::Sender<Option<SocketAddr>>,
     pub ops: tokio::sync::Mutex<()>,
     /// Serialize subscription fetches without holding ops while the network is down.
     pub refresh: tokio::sync::Mutex<()>,
@@ -94,6 +96,19 @@ impl Inner {
         self.lock().profile.clone()
     }
 
+    /// Publish the upstream for clients that follow the gateway. With fail-closed enabled
+    /// they must keep dialing the local listener even while the engine is unavailable.
+    pub fn publish_upstream(&self, st: &State) {
+        let use_proxy = st.profile.enabled && (st.phase == Phase::Running || st.profile.settings.fail_closed);
+        let addr = use_proxy.then(|| SocketAddr::from(([127, 0, 0, 1], self.cfg.mixed_port)));
+        self.upstream.send_if_modified(|current| std::mem::replace(current, addr) != addr);
+    }
+
+    pub fn set_phase(&self, st: &mut State, phase: Phase) {
+        st.phase = phase;
+        self.publish_upstream(st);
+    }
+
     pub fn ports(&self) -> Ports {
         Ports { mixed: self.cfg.mixed_port, tproxy: self.cfg.tproxy_port, mark: self.cfg.mark }
     }
@@ -107,35 +122,105 @@ impl Inner {
         tokio::task::spawn_blocking(move || fsx::write_atomic(&path, &data, 0o600))
             .await
             .map_err(|e| Error::failed(e.to_string()))??;
-        self.lock().profile = next;
+        let mut st = self.lock();
+        st.profile = next;
+        self.publish_upstream(&st);
         Ok(r)
     }
 
-    /// What the running proxy depends on: the start request and the firewall's settings. A change of it while
-    /// enabled restarts the engine with the new request.
-    pub fn fingerprint(&self) -> Value {
+    /// What the engine's running instance depends on: its start request.
+    pub fn engine_fingerprint(&self) -> Value {
         let p = self.profile();
+        serde_json::json!(request::start(&p, self.ports()).ok())
+    }
+
+    /// What the nftables ruleset depends on: router interception, bypassed MACs, routing mode,
+    /// and leading direct CIDRs of the active rule config.
+    pub fn firewall_fingerprint(&self) -> Value {
+        let p = self.profile();
+        let (direct_v4, direct_v6) = direct_cidrs(&p);
         serde_json::json!({
-            "request": request::start(&p, self.ports()).ok(),
             "intercept_router": p.settings.intercept_router,
             "bypass_macs": p.settings.bypass_macs,
+            "routing": p.routing.as_str(),
+            "direct_v4": direct_v4,
+            "direct_v6": direct_v6,
+        })
+    }
+
+    /// What the running proxy depends on: the start request and the firewall's settings.
+    pub fn fingerprint(&self) -> Value {
+        serde_json::json!({
+            "engine": self.engine_fingerprint(),
+            "firewall": self.firewall_fingerprint(),
         })
     }
 
     /// Restarts the run when it is enabled and `before` (a [`fingerprint`](Self::fingerprint)) changed, or it is
-    /// not running; stops it when it is disabled and still up.
+    /// not running; when only the firewall fingerprint changed while running, hot-reloads nftables without
+    /// restarting the engine or flushing dnsmasq. Stops the run when disabled and still up.
     pub async fn reapply(&self, ops: &Ops<'_>, before: &Value) -> Result<()> {
         let (enabled, phase, firewall) = {
             let st = self.lock();
             (st.profile.enabled, st.phase, st.firewall)
         };
-        if enabled && (phase != Phase::Running || &self.fingerprint() != before) {
-            return self.apply(ops).await;
+        if enabled {
+            if phase != Phase::Running || self.engine_fingerprint() != before["engine"] {
+                return self.apply(ops).await;
+            }
+            if self.firewall_fingerprint() != before["firewall"] {
+                return self.reapply_firewall_only(ops).await;
+            }
+            return Ok(());
         }
         if !enabled && (phase != Phase::Off || firewall) {
             return self.apply(ops).await;
         }
         Ok(())
+    }
+
+    /// Atomically rewrites `inet f50_proxy` without restarting the engine, dropping active
+    /// connections, or SIGHUPing `dnsmasq`.
+    pub async fn reapply_firewall_only(&self, _ops: &Ops<'_>) -> Result<()> {
+        let (p, blocked) = {
+            let st = self.lock();
+            (st.profile.clone(), st.blocked)
+        };
+        let spec = self.spec(&p).await;
+        let text = if blocked { firewall::block_ruleset(&spec) } else { firewall::ruleset(&spec) };
+        firewall::nft(&self.nft_file, &text).await?;
+        tracing::info!(blocked, "proxy firewall hot-reloaded");
+        Ok(())
+    }
+
+    /// Attempts a zero-drop node switch via `POST /v1/switch` without restarting the engine or
+    /// SIGHUPing `dnsmasq`. Returns `false` if the switch could not be confirmed so the caller can
+    /// fall back to [`reapply`](Self::reapply).
+    pub async fn try_hot_switch(&self) -> bool {
+        let (name, body) = {
+            let st = self.lock();
+            let p = &st.profile;
+            let Ok(node) = request::selected(p) else { return false };
+            let Ok(via) = crate::nodes::via_links(p, node) else { return false };
+            let body = serde_json::json!({
+                "name": node.name,
+                "link": node.link,
+                "via": via,
+                "probe_url": p.settings.probe_url,
+            });
+            (node.name.clone(), body)
+        };
+        let switched = self
+            .engine
+            .post("/v1/switch", &body, SHORT)
+            .await
+            .is_ok_and(|s| s["running"] == Value::Bool(true) && s["node"].as_str() == Some(name.as_str()));
+        if switched {
+            tracing::info!(node = %name, "proxy hot-switched node");
+        } else {
+            tracing::debug!(node = %name, "hot-switch unavailable, falling back to reapply");
+        }
+        switched
     }
 
     /// Brings the run to what the profile says: started (again, with the current request) or stopped.
@@ -144,13 +229,13 @@ impl Inner {
         if !enabled {
             self.stop_all().await;
             let mut st = self.lock();
-            st.phase = Phase::Off;
+            self.set_phase(&mut st, Phase::Off);
             st.error = None;
             st.started = false;
             st.uplink = None;
             return Ok(());
         }
-        self.lock().phase = Phase::Starting;
+        self.set_phase(&mut self.lock(), Phase::Starting);
         let uplink = match Uplink::current(&self.platform, &self.cfg.lan_interface).await {
             Ok(Some(uplink)) => uplink,
             Ok(None) => {
@@ -177,7 +262,8 @@ impl Inner {
         match result {
             Ok(uplink) => {
                 st.started = uplink.is_some();
-                st.phase = if st.started { Phase::Running } else { Phase::Starting };
+                let phase = if st.started { Phase::Running } else { Phase::Starting };
+                self.set_phase(&mut st, phase);
                 st.uplink = uplink;
                 st.error = None;
                 st.retry_at = None;
@@ -185,7 +271,7 @@ impl Inner {
             }
             Err(e) => {
                 tracing::warn!(error = %e, "the proxy did not start");
-                st.phase = Phase::Error;
+                self.set_phase(&mut st, Phase::Error);
                 st.error = Some(e.message().to_owned());
                 st.started = false;
                 st.uplink = None;
@@ -213,7 +299,7 @@ impl Inner {
             self.firewall_down().await;
         }
         let mut st = self.lock();
-        st.phase = Phase::Starting;
+        self.set_phase(&mut st, Phase::Starting);
         st.error = None;
         st.started = false;
         st.uplink = None;
@@ -301,12 +387,15 @@ impl Inner {
     }
 
     async fn spec(&self, p: &Profile) -> Spec {
+        let (direct_v4, direct_v6) = direct_cidrs(p);
         Spec {
             lan_if: firewall::lan_interfaces(&self.platform, &self.cfg.lan_interface, &self.cfg.lan_bridge).await,
             bypass_macs: p.settings.bypass_macs.clone(),
             intercept_router: p.settings.intercept_router,
             tproxy_port: self.cfg.tproxy_port,
             mark: self.cfg.mark,
+            direct_v4,
+            direct_v6,
         }
     }
 
@@ -423,6 +512,17 @@ impl Inner {
     pub fn write_log_level(&self, level: &str) -> Result<()> {
         fsx::write_atomic(&self.dir.join("log_level"), format!("{level}\n").as_bytes(), 0o600)
     }
+}
+
+fn direct_cidrs(p: &Profile) -> (Vec<String>, Vec<String>) {
+    if p.routing != Routing::Rule {
+        return (Vec::new(), Vec::new());
+    }
+    let config = p.active();
+    if config.pending_import {
+        return (Vec::new(), Vec::new());
+    }
+    firewall::extract_early_direct_cidrs(&config.text)
 }
 
 /// Unix seconds of an RFC 3339 time (`2026-11-16T10:00:00.123+08:00`, `…Z`), as Go encodes `time.Time`; `None` for

@@ -105,7 +105,10 @@ Owns:
       UCI/netifd), `bypass_mac` (ether_addr, from settings).
     - `prerouting` (filter, hook prerouting, priority mangle): `meta mark 0xff return`; packets on `lo` with mark 1
       (the router's own, re-routed) or on `@lan_if` continue, everything else returns; `ether saddr @bypass_mac return`;
-      `udp/tcp dport 53` to a non-local address → tproxy (before the bypass sets, so carrier DNS on 10.x is still
+      LAN TCP connections marked by transparent capture return before TPROXY in the original direction.
+      The capture filter sets conntrack bit `0x40000000` at priority -160 on the first packet so that
+      REDIRECT can run at dstnat. The kill-switch drops those packets before local delivery, respecting the MAC exemptions.
+      For remaining traffic, `udp/tcp dport 53` to a non-local address → tproxy (before the bypass sets, so carrier DNS on 10.x is still
       split); `fib daddr type local return`; `ip daddr @bypass4 return`; `ip6 daddr @bypass6 return`;
       `meta l4proto {tcp,udp} meta mark set 1 tproxy ip to 127.0.0.1:17892 accept` and
       `… tproxy ip6 to [::1]:17892 accept`.
@@ -267,6 +270,10 @@ en), API in `src/views/proxy/api.ts` + `queries.ts` over `f50()` (`f50.proxy`), 
 
 ## Daemon notes (f50d crate `f50-proxy`)
 
+- With `f50.capture`'s `use_proxy` enabled, f50d follows the local mixed listener via SOCKS5h. It sends
+  `POST /v1/upstream` to the capture engine on route changes. Existing tunnels keep their route, while subsequent
+  HTTP requests and new connections use the updated one. During fail-closed recovery the SOCKS target stays
+  configured. `proxy_chained` requires both a running proxy and a matching upstream in the active capture engine.
 - Routing table 117 and preference 1170 are unused elsewhere in `f50d/` and `systems/openwrt/overlay` (checked): kept.
 - `Status.engine` is the engine's `/v1/status` field `version`, the release `f50-proxy/Makefile` stamps.
 - `log_level`: the engine takes `--loglevel` on its command line, so f50d writes `/etc/f50d/proxy/log_level` and the

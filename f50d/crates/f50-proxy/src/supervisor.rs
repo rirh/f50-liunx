@@ -12,7 +12,7 @@
 //! - Auto failover (one-node's `failover.rs`): the engine's health says the network is up and the selected node
 //!   down (two missed checks in a row, the engine's own rule): the other nodes of the same subscription (the local
 //!   nodes for a local one) are probed in parallel. Switch on the first forwarding success.
-//!   The next attempt waits 60 s after a switch and 20 s when none answered.
+//!   The next attempt waits 30 s after a switch and 10 s when none answered.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -33,14 +33,14 @@ use crate::request;
 use crate::service::{Phase, SHORT};
 
 /// Ticks without an answer before starting or restarting the engine's service.
-const UNREACHABLE_TICKS: u32 = 3;
+const UNREACHABLE_TICKS: u32 = 2;
 /// Minimum time between service recovery attempts.
 const SERVICE_START_EVERY: Duration = Duration::from_secs(300);
 const REFRESH_RETRY_SECS: u64 = 1800;
 const AUTH_REFRESH_RETRY_SECS: u64 = 300;
-const FAILOVER_PROBE_WAIT: Duration = Duration::from_secs(25);
-const FAILOVER_AFTER_SWITCH: Duration = Duration::from_secs(60);
-const FAILOVER_AFTER_NONE: Duration = Duration::from_secs(20);
+const FAILOVER_PROBE_WAIT: Duration = Duration::from_secs(10);
+const FAILOVER_AFTER_SWITCH: Duration = Duration::from_secs(30);
+const FAILOVER_AFTER_NONE: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
 struct Watch {
@@ -128,7 +128,7 @@ async fn once(proxy: &Proxy, w: &mut Watch) {
                 let mut st = inner.lock();
                 st.started = false;
                 if st.profile.enabled && st.phase == Phase::Running {
-                    st.phase = Phase::Starting;
+                    inner.set_phase(&mut st, Phase::Starting);
                 }
             }
             if w.timeouts >= UNREACHABLE_TICKS {
@@ -434,6 +434,17 @@ fn same_node(p: &Profile, candidate: &Candidate) -> bool {
     p.node(&candidate.id).filter(|n| n.usable()).and_then(|n| nodes::candidate(p, n)).as_ref() == Some(candidate)
 }
 
+/// Orders failover candidates so nodes with a known positive delay are tried lowest-latency first,
+/// followed by untested nodes, then previously failed nodes. Uses a stable sort so distinct-server
+/// ordering from [`nodes::candidates`] is preserved within each tier.
+fn prioritize_candidates(candidates: &mut [Candidate], delays: &HashMap<String, Option<i64>>) {
+    candidates.sort_by_key(|c| match delays.get(&c.name) {
+        Some(Some(ms)) if *ms > 0 => (0u8, *ms),
+        None => (1u8, 0),
+        Some(Some(_)) | Some(None) => (2u8, 0),
+    });
+}
+
 async fn failover(proxy: &Proxy, status: &Value, offset: usize) -> Option<Instant> {
     let (current, others, url) = {
         let mut st = proxy.inner.lock();
@@ -446,6 +457,7 @@ async fn failover(proxy: &Proxy, status: &Value, offset: usize) -> Option<Instan
             return None;
         }
         let mut others = nodes::candidates(p, &current.id, &st.delays);
+        prioritize_candidates(&mut others, &st.delays);
         // Failed probes move behind untried candidates automatically. Once
         // every entry has failed, cycle through the entire subscription.
         if others.len() > nodes::MAX_CANDIDATES && others.iter().all(|c| st.delays.get(&c.name) == Some(&None)) {
@@ -531,4 +543,66 @@ async fn failover(proxy: &Proxy, status: &Value, offset: usize) -> Option<Instan
         }
     }
     Some(Instant::now() + FAILOVER_AFTER_SWITCH)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: &str, name: &str, server: &str) -> Node {
+        Node {
+            id: id.into(),
+            name: name.into(),
+            server: server.into(),
+            link: format!("onlink://{id}"),
+            ..Node::default()
+        }
+    }
+
+    #[test]
+    fn prioritize_candidates_orders_by_latency_then_untested_then_failed() {
+        let mut p = Profile::default();
+        p.subscriptions.push(Subscription {
+            id: "s1".into(),
+            name: "sub".into(),
+            nodes: vec![
+                node("s1-1", "active", "a.example.com"),
+                node("s1-2", "same-fast", "a.example.com"),
+                node("s1-3", "distinct-untested", "b.example.com"),
+                node("s1-4", "distinct-slow", "c.example.com"),
+                node("s1-5", "distinct-fast", "d.example.com"),
+                node("s1-6", "distinct-failed", "e.example.com"),
+                node("s1-7", "distinct-zero", "f.example.com"),
+                node("s1-8", "same-tie", "a.example.com"),
+                node("s1-9", "distinct-tie", "g.example.com"),
+            ],
+            ..Subscription::default()
+        });
+        let delays = HashMap::from([
+            ("same-fast".to_owned(), Some(20)),
+            ("distinct-slow".to_owned(), Some(90)),
+            ("distinct-fast".to_owned(), Some(35)),
+            ("distinct-failed".to_owned(), None),
+            ("distinct-zero".to_owned(), Some(0)),
+            ("same-tie".to_owned(), Some(35)),
+            ("distinct-tie".to_owned(), Some(35)),
+        ]);
+
+        let mut others = nodes::candidates(&p, "s1-1", &delays);
+        prioritize_candidates(&mut others, &delays);
+        let names: Vec<&str> = others.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "same-fast",
+                "distinct-fast",
+                "distinct-tie",
+                "same-tie",
+                "distinct-slow",
+                "distinct-untested",
+                "distinct-zero",
+                "distinct-failed",
+            ]
+        );
+    }
 }

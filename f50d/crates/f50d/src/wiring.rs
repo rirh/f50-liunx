@@ -21,6 +21,10 @@ pub fn start(s: &Services, platform: &Platform, cfg: &Config, tracker: &TaskTrac
     // the Telegram push goes through the proxy while it runs
     let proxy = s.proxy.clone();
     s.sms.set_local_proxy(Arc::new(move || proxy.local_proxy()));
+    // packet capture can chain upstream through the local proxy while it runs (same socks5h inbound as f50-sms)
+    let proxy = s.proxy.clone();
+    s.capture.set_local_proxy(Arc::new(move || proxy.local_proxy().map(|addr| format!("socks5h://{addr}"))));
+    s.capture.follow_proxy(s.proxy.upstream(), tracker, shutdown.clone());
     tracker.spawn(leds(s.clone(), platform.clone(), shutdown.clone()));
     tracker.spawn(keys(s.clone(), platform.clone(), cfg.factory_reset, shutdown.clone()));
     tracker.spawn(net_boot(s.clone(), platform.clone(), shutdown.clone()));

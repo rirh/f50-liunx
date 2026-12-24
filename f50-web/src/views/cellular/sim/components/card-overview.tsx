@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { FormDialog } from "@/components/f50/form-dialog";
-import { GlassCard } from "@/components/liquid-glass/glass-card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AnimatedCounter } from "@/components/ui/animated-counter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,21 +20,12 @@ import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  BellRingIcon,
-  CalendarClockIcon,
-  CheckIcon,
-  CopyIcon,
-  InfoIcon,
-  PencilIcon,
-  SmartphoneIcon,
-} from "lucide-react";
+import { CheckIcon, CopyIcon, InfoIcon, PencilIcon } from "lucide-react";
 import { setCardProfile, simKeys } from "../api";
 import {
   CARD_PRESETS,
   DEFAULT_SCHEDULE,
   daysUntil,
-  maskIccid,
   maskPhone,
 } from "../presets";
 import type { CardProfile, SimCardDetails } from "../types";
@@ -158,15 +149,36 @@ export function CardOverview({ card }: { card: SimCardDetails }) {
     sched.auto_renew && t("cellular.sim.card.autoRenewLabel"),
   ].filter(Boolean);
 
+  const cleanPlanName = (() => {
+    const raw = (p.plan_name || "").trim();
+    if (!raw || raw.startsWith("的") || /套外资费|标准收费/.test(raw)) {
+      return "";
+    }
+    return raw;
+  })();
+
+  const cardTitle =
+    p.alias ||
+    (card.carrier.code !== "unknown"
+      ? card.carrier.name
+      : t("cellular.sim.card.defaultTitle"));
+
+  const subtitle = [
+    card.carrier.code !== "unknown" && p.alias ? card.carrier.name : null,
+    card.slot != null ? `SIM${card.slot}` : null,
+    cleanPlanName || null,
+    p.plan_price || null,
+    p.billing_cycle && p.billing_cycle !== "none"
+      ? cycleLabel(p.billing_cycle, p.cycle_days ?? 0)
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <>
-      <GlassCard
-        className="rounded-2xl border border-border/60 p-5"
-        tint={0.85}
-        blur={6}
-        optics={{ borderAlpha: 0.08, outlineAlpha: 0.04 }}
-      >
-        <div className="flex flex-col gap-4">
+      <Card>
+        <CardContent className="flex flex-col gap-3">
           {card.identity_ready === false && (
             <Alert>
               <InfoIcon />
@@ -176,146 +188,124 @@ export function CardOverview({ card }: { card: SimCardDetails }) {
             </Alert>
           )}
 
-          {/* Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-semibold tracking-tight">
-                {p.alias ||
-                  (card.carrier.code !== "unknown"
-                    ? card.carrier.name
-                    : t("cellular.sim.card.defaultTitle"))}
-              </h2>
-              {card.slot != null && (
-                <Badge variant="outline">SIM{card.slot}</Badge>
-              )}
-              {card.carrier.code !== "unknown" && p.alias && (
-                <Badge variant="secondary">{card.carrier.name}</Badge>
-              )}
-              {card.carrier.is_iot && (
-                <Badge variant="outline">
-                  {t("cellular.sim.card.iotBadge")}
-                </Badge>
-              )}
-              {isExpired && (
-                <Badge variant="destructive">
-                  {t("cellular.sim.card.expiredBadge")}
-                </Badge>
-              )}
-              {isExpiringSoon && (
-                <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                  {t("cellular.sim.card.expiringBadge")}
-                </Badge>
+          {/* Line 1 & 2: Title + natural subtitle on left, Remaining days spotlight + edit on right */}
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="truncate text-xl font-semibold tracking-tight">
+                  {cardTitle}
+                </h2>
+                {isExpired && (
+                  <Badge variant="destructive">
+                    {t("cellular.sim.card.expiredBadge")}
+                  </Badge>
+                )}
+                {isExpiringSoon && (
+                  <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                    {t("cellular.sim.card.expiringBadge")}
+                  </Badge>
+                )}
+              </div>
+              {subtitle && (
+                <p className="mt-1 truncate text-xs text-muted-foreground">
+                  {subtitle}
+                </p>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {card.msisdn && (
-                <CopyChip
-                  label={maskPhone(card.msisdn)}
-                  copyName={t("cellular.sim.card.ownNumber")}
-                  value={card.msisdn}
-                />
+
+            <div className="flex shrink-0 items-start gap-2.5">
+              {!isLongTerm && remaining != null && (
+                <div className="text-right">
+                  <div
+                    className={cn(
+                      "text-2xl leading-none font-bold tracking-tight tabular-nums",
+                      isExpired
+                        ? "text-destructive"
+                        : isExpiringSoon
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-foreground",
+                    )}
+                  >
+                    {isExpired ? (
+                      <AnimatedCounter
+                        value={Math.abs(remaining)}
+                        prefix={t("cellular.sim.card.expiredDays")}
+                        suffix={t("cellular.sim.card.daysSuffix")}
+                      />
+                    ) : (
+                      <AnimatedCounter
+                        value={remaining}
+                        suffix={t("cellular.sim.card.daysSuffix")}
+                      />
+                    )}
+                  </div>
+                  {p.expires_at && (
+                    <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+                      {p.expires_at}
+                    </div>
+                  )}
+                </div>
               )}
-              {card.iccid && (
-                <CopyChip
-                  label={`ICCID ${maskIccid(card.iccid)}`}
-                  copyName="ICCID"
-                  value={card.iccid}
-                />
-              )}
-              <Button size="sm" variant="outline" onClick={openEditor}>
-                <PencilIcon data-icon="inline-start" />
-                {t("cellular.sim.card.editProfile")}
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                className="-mr-1 rounded-full text-muted-foreground hover:text-foreground"
+                title={t("cellular.sim.card.editProfile")}
+                aria-label={t("cellular.sim.card.editProfile")}
+                onClick={openEditor}
+              >
+                <PencilIcon className="size-4" />
               </Button>
             </div>
           </div>
 
-          {/* 3 compact metric tiles */}
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-xl bg-muted/60 px-4 py-3">
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <SmartphoneIcon className="size-3.5" />
-                <span>{t("cellular.sim.card.planMetric")}</span>
-              </div>
-              <div className="mt-1 truncate text-base font-semibold tracking-tight">
-                {p.plan_name || t("cellular.sim.card.unset")}
-              </div>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                {[
-                  p.plan_price,
-                  cycleLabel(p.billing_cycle, p.cycle_days ?? 0),
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "—"}
-              </p>
-            </div>
-
-            <div className="rounded-xl bg-muted/60 px-4 py-3">
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <CalendarClockIcon className="size-3.5" />
-                <span>{t("cellular.sim.card.expiryMetric")}</span>
-              </div>
-              <div
-                className={cn(
-                  "mt-1 text-xl font-semibold tracking-tight",
-                  isExpired
-                    ? "text-destructive"
-                    : isExpiringSoon
-                      ? "text-amber-600 dark:text-amber-400"
-                      : "text-foreground",
-                )}
+          {/* Line 3: Quiet pill strip for copyable IDs & active status */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {card.msisdn && (
+              <CopyChip
+                label={maskPhone(card.msisdn)}
+                copyName={t("cellular.sim.card.ownNumber")}
+                value={card.msisdn}
+              />
+            )}
+            {card.iccid && (
+              <CopyChip
+                label={`ICCID ···${card.iccid.slice(-4)}`}
+                copyName="ICCID"
+                value={card.iccid}
+              />
+            )}
+            {p.bound_imei && (
+              <CopyChip
+                label={`IMEI ···${p.bound_imei.slice(-6)}`}
+                copyName="IMEI"
+                value={p.bound_imei}
+              />
+            )}
+            {p.sa_sms_supported === false && (
+              <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full bg-amber-500"
+                />
+                {t("cellular.sim.imei.saSmsUnsupported")}
+              </span>
+            )}
+            {automationParts.map((label) => (
+              <span
+                key={String(label)}
+                className="inline-flex h-6 items-center gap-1.5 rounded-full bg-muted px-2.5 text-[11px] font-medium text-muted-foreground"
               >
-                {isLongTerm ? (
-                  <span className="text-base font-semibold">
-                    {t("cellular.sim.card.cycles.none")}
-                  </span>
-                ) : remaining != null ? (
-                  isExpired ? (
-                    <AnimatedCounter
-                      value={Math.abs(remaining)}
-                      prefix={t("cellular.sim.card.expiredDays")}
-                      suffix={t("cellular.sim.card.daysSuffix")}
-                    />
-                  ) : (
-                    <AnimatedCounter
-                      value={remaining}
-                      suffix={t("cellular.sim.card.daysSuffix")}
-                    />
-                  )
-                ) : (
-                  <span className="text-base font-medium text-muted-foreground">
-                    {t("cellular.sim.card.unset")}
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {isLongTerm
-                  ? t("cellular.sim.card.longTermHint")
-                  : p.expires_at || "—"}
-              </p>
-            </div>
-
-            <div className="rounded-xl bg-muted/60 px-4 py-3">
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <BellRingIcon className="size-3.5" />
-                <span>{t("cellular.sim.card.automationMetric")}</span>
-              </div>
-              <div className="mt-1 truncate text-base font-semibold tracking-tight">
-                {automationParts.length > 0
-                  ? automationParts.join(" · ")
-                  : t("cellular.sim.card.autoOff")}
-              </div>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                {card.renewals.length > 0
-                  ? t("cellular.sim.card.renewSummary", {
-                      count: card.renewals.length,
-                      date: card.renewals[0].date,
-                    })
-                  : t("cellular.sim.card.noRenewalsLine")}
-              </p>
-            </div>
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full bg-emerald-500"
+                />
+                {label}
+              </span>
+            ))}
           </div>
-        </div>
-      </GlassCard>
+        </CardContent>
+      </Card>
 
       <FormDialog
         open={open}

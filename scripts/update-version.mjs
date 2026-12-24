@@ -26,6 +26,7 @@ const crates = [
   "f50-system",
   "f50-hw",
   "f50-proxy",
+  "f50-capture",
   "f50-assist",
   "f50-api",
   "f50d",
