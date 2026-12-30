@@ -74,7 +74,7 @@ pub(crate) fn objects(s: &System) -> Vec<Object> {
             "clients",
             Access::Write,
             NONE,
-            "Connected devices, DHCP leases, per-device traffic totals and limits.",
+            "Connected devices, DHCP leases, traffic totals, sampled rates, last 24h usage by MAC and limits.",
             h(s, |s, _| async move { s.clients().await }),
         )
         .method(

@@ -35,6 +35,8 @@ export interface ProxyNode {
   link: string;
   /** Protocol and transport reported by One Core. */
   summary: string;
+  /** Advertised listener. See the connection for the selected transport. */
+  onlink_quic_port?: number | null;
   problem: string | null;
   warnings: string[];
   /** The id of the node this one connects through, or null. */
@@ -169,9 +171,9 @@ export interface GroupStatus {
 export interface Health {
   online: boolean;
   node_ok: boolean;
+  recovering?: boolean;
   pool_saturated?: boolean;
   stream_blocked?: number;
-  recovering?: boolean;
   delay_ms?: number;
   /** Unix ms. */
   since: number;
@@ -242,6 +244,12 @@ export interface ProxyStatus {
 export interface Conn {
   error?: string;
   failure_stage?: string;
+  node?: string;
+  dial_phase?: string;
+  node_syn_retry_peak?: number;
+  onlink_carrier?: "cold" | "standby" | "reuse" | "quic";
+  onlink_quic_fallback?: boolean;
+  quic_rejected?: boolean;
   rule?: string;
   id: number;
   /** Unix ms. */

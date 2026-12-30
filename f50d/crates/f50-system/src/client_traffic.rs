@@ -1,9 +1,12 @@
 //! Counts routed LAN traffic by MAC, independently of the per-client quota counters.
 
+mod window;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use f50_core::exec::Cmd;
@@ -18,6 +21,8 @@ use crate::client_limits::{
     update_router_sets,
 };
 use crate::dash::is_mac;
+pub(crate) use window::TrafficWindow;
+use window::{History, Snapshot};
 
 const TABLE: &str = "f50_client_traffic";
 const CHECKPOINT: Duration = Duration::from_secs(60);
@@ -49,43 +54,67 @@ struct Ledger {
 #[derive(Debug)]
 pub(crate) struct ClientTraffic {
     file: PathBuf,
-    view: RwLock<Option<Ledger>>,
+    view: RwLock<Option<(Ledger, Snapshot)>>,
+    clock_trusted: AtomicBool,
 }
 
 impl ClientTraffic {
     pub(crate) fn new(platform: &Platform) -> Self {
-        Self { file: platform.paths().state().join("client-traffic.json"), view: RwLock::default() }
+        Self {
+            file: platform.paths().state().join("client-traffic.json"),
+            view: RwLock::default(),
+            clock_trusted: AtomicBool::new(false),
+        }
     }
 
-    pub(crate) fn view<'a>(&self, macs: impl Iterator<Item = &'a str>) -> Option<Totals> {
-        let snapshot = self.view.read().ok()?;
-        let ledger = snapshot.as_ref()?;
-        Some(
-            macs.map(|mac| {
+    pub(crate) fn set_clock_trusted(&self, trusted: bool) {
+        self.clock_trusted.store(trusted, Ordering::Relaxed);
+    }
+
+    pub(crate) fn view<'a>(&self, macs: impl Iterator<Item = &'a str>) -> (Option<Totals>, Option<TrafficWindow>) {
+        let Ok(snapshot) = self.view.read() else { return (None, None) };
+        let Some((ledger, recent)) = snapshot.as_ref() else { return (None, None) };
+        let totals = macs
+            .map(|mac| {
                 let previous = ledger.previous.get(mac).copied().unwrap_or_default();
                 let current = ledger.current.get(mac).copied().unwrap_or_default();
                 (mac.to_owned(), previous.add(current))
             })
-            .collect(),
-        )
+            .collect();
+        let window = recent.for_clients(&totals);
+        (Some(totals), Some(window))
     }
 
-    fn load(&self) -> Result<Ledger> {
-        let Some(text) = fsx::read_opt(&self.file)? else { return Ok(Ledger::default()) };
-        serde_json::from_str(&text).map_err(|e| Error::failed(e.to_string()))
+    async fn load(&self) -> Result<(Ledger, History)> {
+        let file = self.file.clone();
+        tokio::task::spawn_blocking(move || {
+            let ledger = match fsx::read_opt(&file)? {
+                Some(text) => serde_json::from_str(&text).map_err(|e| Error::failed(e.to_string()))?,
+                None => Ledger::default(),
+            };
+            Ok((ledger, History::load(file.with_file_name("client-traffic-24h"))))
+        })
+        .await
+        .map_err(|e| Error::failed(e.to_string()))?
     }
 
-    fn save(&self, ledger: &Ledger) -> Result<()> {
-        let dir = self.file.parent().ok_or_else(|| Error::failed("client traffic state has no parent directory"))?;
-        fsx::private_dir(dir)?;
-        let bytes = serde_json::to_vec(ledger).map_err(|e| Error::failed(e.to_string()))?;
-        fsx::write_atomic(&self.file, &bytes, 0o600)?;
-        fsx::sync_dir(dir)
+    async fn save(&self, ledger: &Ledger) -> Result<()> {
+        let file = self.file.clone();
+        let copy = ledger.clone();
+        tokio::task::spawn_blocking(move || {
+            let dir = file.parent().ok_or_else(|| Error::failed("client traffic state has no parent directory"))?;
+            fsx::private_dir(dir)?;
+            let bytes = serde_json::to_vec(&copy).map_err(|e| Error::failed(e.to_string()))?;
+            fsx::write_atomic(&file, &bytes, 0o600)?;
+            fsx::sync_dir(dir)
+        })
+        .await
+        .map_err(|e| Error::failed(e.to_string()))?
     }
 
     pub(crate) async fn run(&self, shutdown: CancellationToken) {
-        let mut ledger = match self.load() {
-            Ok(ledger) => ledger,
+        let (mut ledger, mut history) = match self.load().await {
+            Ok(state) => state,
             Err(e) => {
                 tracing::warn!(error = %e, "load client traffic history");
                 return;
@@ -102,15 +131,31 @@ impl ClientTraffic {
                 () = shutdown.cancelled() => true,
                 _ = tick.tick() => false,
             };
-            let active = match self.sample(&mut ledger, &mut addresses, &mut next_reload, stopping).await {
-                Ok(active) => active,
+            let sample = match self.sample(&mut ledger, &mut addresses, &mut next_reload, stopping).await {
+                Ok(sample) => sample,
                 Err(e) => {
                     tracing::warn!(error = %e, "sample client traffic");
-                    false
+                    None
+                }
+            };
+            // Transfer ownership for this round. Neither aggregating a busy day nor fsyncing
+            // a checkpoint should block a Tokio worker or hold the clients view lock.
+            let work = tokio::task::spawn_blocking(move || {
+                let recent = history.observe(sample, &ledger.current);
+                history.checkpoint(stopping);
+                (ledger, history, recent)
+            })
+            .await;
+            let recent;
+            (ledger, history, recent) = match work {
+                Ok(state) => state,
+                Err(e) => {
+                    tracing::warn!(error = %e, "client traffic aggregation interrupted");
+                    return;
                 }
             };
             if (stopping || saved_at.elapsed() >= CHECKPOINT) && ledger != saved {
-                match self.save(&ledger) {
+                match self.save(&ledger).await {
                     Ok(()) => {
                         saved.clone_from(&ledger);
                         saved_at = Instant::now();
@@ -122,7 +167,7 @@ impl ClientTraffic {
                 break;
             }
             if let Ok(mut view) = self.view.write() {
-                *view = active.then(|| ledger.clone());
+                *view = recent.map(|snapshot| (ledger.clone(), snapshot));
             }
         }
     }
@@ -133,14 +178,15 @@ impl ClientTraffic {
         addresses: &mut Option<Addresses>,
         next_reload: &mut Instant,
         stopping: bool,
-    ) -> Result<bool> {
+    ) -> Result<Option<window::Stamp>> {
         let counts = read_counters().await?;
         let table_exists = counts.is_some();
+        let stamp = window::Stamp::now(self.clock_trusted.load(Ordering::Relaxed));
         if let Some(counts) = counts {
             ledger.current = counts;
         }
         if stopping {
-            return Ok(false);
+            return Ok(table_exists.then_some(stamp));
         }
 
         // Across a daemon restart the kernel table is still live. Only roll the last
@@ -152,17 +198,17 @@ impl ClientTraffic {
                 *total = total.add(*usage);
             }
             let next = Ledger { previous, current: Totals::new() };
-            self.save(&next)?;
+            self.save(&next).await?;
             *ledger = next;
         } else if !self.file.exists() {
-            self.save(ledger)?;
+            self.save(ledger).await?;
         }
 
         // fw4 uses the state file to exclude offload, which bypasses our bridge hooks.
         if flow_offload_active().await? {
             let now = Instant::now();
             if now < *next_reload {
-                return Ok(false);
+                return Ok(None);
             }
             *next_reload = now + CHECKPOINT;
             reload_firewall(false).await?;
@@ -179,7 +225,9 @@ impl ClientTraffic {
             update_router_sets(TABLE, &local).await?;
         }
         *addresses = Some(local);
-        Ok(true)
+        let stamp =
+            if table_exists { stamp } else { window::Stamp::installed(self.clock_trusted.load(Ordering::Relaxed)) };
+        Ok(Some(stamp))
     }
 }
 

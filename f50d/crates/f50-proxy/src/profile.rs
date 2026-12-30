@@ -66,6 +66,9 @@ pub(crate) struct Node {
     pub protocol: String,
     pub server: String,
     pub port: u32,
+    /// Optional metadata from the engine. Older profiles and engines omit it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub onlink_quic_port: Option<u16>,
     pub link: String,
     pub summary: String,
     pub problem: Option<String>,

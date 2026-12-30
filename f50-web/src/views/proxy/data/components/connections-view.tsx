@@ -50,9 +50,24 @@ const routeOf = (c: Conn): Route =>
 function routeText(c: Conn) {
   if (c.outbound === "direct") return t("proxy.outbound.direct");
   if (c.outbound === "block") return t("proxy.outbound.block");
-  const node = c.outbound.startsWith("node:") ? c.outbound.slice(5) : null;
+  const node = c.outbound.startsWith("node:") ? c.outbound.slice(5) : c.node;
   if (c.group) return node ? `${c.group} · ${node}` : c.group;
   return node ?? t("proxy.data.conns.proxied");
+}
+
+// The LAN protocol and the confirmed outbound carrier can be different.
+function transportDetails(c: Conn) {
+  const carrier = c.onlink_carrier;
+  const transport = carrier === "quic" ? "OnLink QUIC" : carrier
+    ? "OnLink TCP · " + t(`proxy.data.conns.carrier.${carrier}`)
+    : null;
+  return [
+    transport,
+    c.onlink_quic_fallback && t("proxy.data.conns.fallback"),
+    c.dial_phase,
+    c.node_syn_retry_peak &&
+      t("proxy.data.conns.synRetries", { n: c.node_syn_retry_peak }),
+  ].filter(Boolean).join(" · ");
 }
 
 /** Share of connections per route as one bar; each legend entry filters the list. */
@@ -129,6 +144,7 @@ function columns(
       id: "host",
       header: () => t("proxy.data.conns.col.host"),
       cell: ({ row: { original: c } }) => {
+        const transport = transportDetails(c);
         const meta = [
           c.network.toUpperCase(),
           c.protocol && (PROTOCOLS[c.protocol] ?? c.protocol.toUpperCase()),
@@ -147,9 +163,19 @@ function columns(
             <span className="truncate text-xs text-muted-foreground tabular-nums">
               {meta.join(" · ")}
             </span>
+            {transport && (
+              <span className="text-xs text-muted-foreground select-text">
+                {transport}
+              </span>
+            )}
             {c.error && (
               <span className="truncate text-xs text-destructive" title={c.error}>
                 {c.error}
+              </span>
+            )}
+            {c.quic_rejected && (
+              <span className="text-xs text-muted-foreground">
+                {t("proxy.data.conns.quicRejected")}
               </span>
             )}
             {c.rule === "YouTube TCP" && (
@@ -259,6 +285,8 @@ export function ConnectionsView() {
           c.ip?.includes(q) ||
           c.source?.includes(q) ||
           c.error?.toLowerCase().includes(q) ||
+          c.node?.toLowerCase().includes(q) ||
+          transportDetails(c).toLowerCase().includes(q) ||
           c.rule?.toLowerCase().includes(q) ||
           String(c.port) === q),
     );

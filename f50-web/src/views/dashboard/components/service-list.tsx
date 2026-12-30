@@ -36,7 +36,7 @@ function Glyph({ icon: Icon, color }: { icon: LucideIcon; color: string }) {
 }
 
 const rowBase =
-  "flex min-h-[56px] items-center gap-3 px-4 py-2 transition-colors";
+  "flex min-h-[46px] items-center gap-3 px-4 py-1.5 transition-colors";
 
 /**
  * One row: glyph, title over a short detail, then the row's control (a switch) or its value and a chevron when the

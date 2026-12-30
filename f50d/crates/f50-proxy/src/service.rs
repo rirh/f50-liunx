@@ -59,6 +59,8 @@ pub(crate) struct State {
     pub blocked: bool,
     /// The last delay test of each node by name: `Some(ms)`, `None` when it failed.
     pub delays: HashMap<String, Option<i64>>,
+    /// Monotonic, in-memory only. Manual selections and probes never consult this.
+    pub entry_cooldowns: HashMap<crate::nodes::Entry, Instant>,
     /// No automatic start before this (after a failed one).
     pub retry_at: Option<Instant>,
 }
@@ -207,6 +209,7 @@ impl Inner {
                 "link": node.link,
                 "via": via,
                 "probe_url": p.settings.probe_url,
+                "source": "selection",
             });
             (node.name.clone(), body)
         };
@@ -233,6 +236,7 @@ impl Inner {
             st.error = None;
             st.started = false;
             st.uplink = None;
+            st.entry_cooldowns.clear();
             return Ok(());
         }
         self.set_phase(&mut self.lock(), Phase::Starting);
@@ -303,6 +307,7 @@ impl Inner {
         st.error = None;
         st.started = false;
         st.uplink = None;
+        st.entry_cooldowns.clear();
         st.retry_at = None;
     }
 

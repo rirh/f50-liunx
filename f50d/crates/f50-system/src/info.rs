@@ -77,7 +77,8 @@ impl System {
         dash::join(&mut stations, &leases);
         connected.retain(|client| !stations.iter().any(|s| s.mac == client.station.mac));
         connected.extend(stations.iter().cloned().map(|station| dash::ConnectedClient { connection: "wifi", station }));
-        let traffic = self.inner.client_traffic.view(connected.iter().map(|client| client.station.mac.as_str()));
+        let (traffic, traffic_window) =
+            self.inner.client_traffic.view(connected.iter().map(|client| client.station.mac.as_str()));
         let (limits, limits_active) = match limits {
             Ok(view) => view,
             Err(e) => {
@@ -92,6 +93,7 @@ impl System {
             "limits": limits,
             "limits_active": limits_active,
             "traffic": traffic,
+            "traffic_window": traffic_window,
         }))
     }
 }

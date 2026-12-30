@@ -786,6 +786,8 @@ rules:
     outbound: proxy
 
   # Google
+  - domain: ["app-analytics-services.com"]
+    outbound: proxy
   - domain_keyword: ["blogspot"]
     outbound: proxy
   - domain_keyword: ["google"]

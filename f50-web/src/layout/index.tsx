@@ -45,6 +45,7 @@ import {
 import { UpdateNotice } from "@/components/ui/update-notice";
 import { useSession } from "@/hooks/use-session";
 import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { AppSidebar } from "@/layout/app-sidebar";
 import { NAV, type NavItem, locate } from "@/layout/nav";
 import { PageTransition } from "@/layout/page-transition";
@@ -303,7 +304,14 @@ export function AppLayout() {
                   </Suspense>
                 </div>
               ) : (
-                <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 sm:p-6">
+                <div
+                  className={cn(
+                    "mx-auto flex w-full flex-col gap-6",
+                    pathname === "/"
+                      ? "max-w-[1480px] p-3 sm:p-4 xl:p-6"
+                      : "max-w-6xl p-4 sm:p-6",
+                  )}
+                >
                   <Suspense fallback={<PageFallback />}>
                     <Outlet />
                   </Suspense>

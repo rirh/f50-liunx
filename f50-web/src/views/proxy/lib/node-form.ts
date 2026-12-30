@@ -19,6 +19,8 @@ export type Protocol =
 
 export type Security = "reality" | "tls" | "none";
 
+const ONLINK_WIRE = "3";
+
 export type NodeForm = {
   originalLink?: string;
   protocol: Protocol;
@@ -26,6 +28,8 @@ export type NodeForm = {
   server: string;
   port: string;
   sni: string;
+  quicPort: string;
+  quicSni: string;
   security: Security;
   publicKey: string;
   shortId: string;
@@ -138,6 +142,8 @@ export const emptyForm = (protocol: Protocol = "onlink"): NodeForm => ({
   server: "",
   port: defaultPort(protocol),
   sni: "",
+  quicPort: "",
+  quicSni: "",
   security:
     protocol === "onlink" || protocol === "vless"
       ? "reality"
@@ -162,6 +168,20 @@ export const emptyForm = (protocol: Protocol = "onlink"): NodeForm => ({
   version: protocol === "shadowtls" ? "3" : "",
 });
 
+function validQUICPort(value: string) {
+  return /^[1-9]\d{0,4}$/.test(value) && Number(value) <= 65535;
+}
+
+function validQUICName(host: string) {
+  const labels = host.split(".");
+  return (
+    host.length <= 253 &&
+    /[a-z]/.test(labels.at(-1) ?? "") &&
+    labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) &&
+    !labels.every((label) => /^(?:\d+|0x[0-9a-f]+)$/.test(label))
+  );
+}
+
 export function missingFields(f: NodeForm): string[] {
   const missing: string[] = [];
   if (!f.server.trim()) missing.push(t("proxy.form.field.server"));
@@ -172,6 +192,10 @@ export function missingFields(f: NodeForm): string[] {
   switch (f.protocol) {
     case "onlink":
       if (!f.password.trim()) missing.push(t("proxy.form.field.password"));
+      if (f.quicPort || f.quicSni) {
+        if (!validQUICPort(f.quicPort)) missing.push(t("proxy.form.field.quicPort"));
+        if (!validQUICName(f.quicSni)) missing.push("QUIC SNI");
+      }
       if (f.security === "reality" && !f.publicKey.trim()) {
         missing.push(t("proxy.form.field.publicKey"));
       }
@@ -398,6 +422,13 @@ export function parseLink(link: string): NodeForm | null {
           : q.get("path") || q.get("serviceName") || "";
       f.host = q.get("host") || "";
     } else if (protocol === "onlink") {
+      if (q.getAll("wire").length !== 1 || q.get("wire") !== ONLINK_WIRE) return null;
+      if (q.has("quicPort") || q.has("quicSni")) {
+        if (q.getAll("quicPort").length !== 1 || q.getAll("quicSni").length !== 1) return null;
+        f.quicPort = q.get("quicPort") ?? "";
+        f.quicSni = q.get("quicSni") ?? "";
+        if (!validQUICPort(f.quicPort) || !validQUICName(f.quicSni)) return null;
+      }
       f.password = decodeURIComponent(u.username);
       const security = q.get("security") || "reality";
       if (security !== "reality" && security !== "tls") return null;
@@ -599,6 +630,9 @@ export function buildLink(f: NodeForm, base = f.originalLink): string {
   }
 
   if (f.protocol === "onlink") {
+    q.set("wire", ONLINK_WIRE);
+    set("quicPort", f.quicPort);
+    set("quicSni", f.quicSni);
     q.delete("reuse");
     q.delete("longFlow");
     if (

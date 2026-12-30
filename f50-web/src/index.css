@@ -318,9 +318,10 @@ body {
     calc(5rem + env(safe-area-inset-bottom, 0px))
     calc(1.5rem + env(safe-area-inset-left, 0px));
 }
-/* iOS Safari zooms focused text fields smaller than 16px. */
+/* Avoid iOS focus zoom and keep the password overlay aligned with its input. */
 @media (pointer: coarse) {
   input,
+  [data-slot="password-input-display"],
   textarea,
   select {
     font-size: max(16px, 1rem);

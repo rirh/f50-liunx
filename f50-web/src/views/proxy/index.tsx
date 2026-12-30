@@ -54,7 +54,7 @@ export default function ProxyPage() {
       />
       <QueryState query={profile} skeletonRows={8}>
         {(p) => (
-          <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex min-w-0 flex-col gap-3.5 md:gap-4">
             {status.data?.blocked && (
               <Alert variant="destructive">
                 <ShieldAlertIcon />

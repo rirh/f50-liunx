@@ -36,6 +36,7 @@ import { signalKeys } from "@/views/cellular/signal/api";
 import { STATUS_KEY } from "@/views/dashboard/api";
 import type { DashboardStatus } from "@/views/dashboard/types";
 import { proxyKeys } from "@/views/proxy/api";
+import type { ProxyStatus } from "@/views/proxy/types";
 import { smsKeys } from "@/views/sms/api";
 import type { UnreadCounts } from "@/views/sms/types";
 import { logsAll, logsMarkKey } from "@/views/system/logs/api";
@@ -80,14 +81,17 @@ interface ModemLike {
   } | null;
 }
 
-interface DataLike {
-  bytes?: { rx: number; tx: number } | null;
-}
-
 /** Records the chart points from the cache's successful updates. */
 function recordSeries(qc: QueryClient) {
   let prevLoad: CpuTimes | null = null;
-  let prevBytes: { rx: number; tx: number; t: number } | null = null;
+  let prevBytes: {
+    rx: number;
+    tx: number;
+    t: number;
+    device: string;
+    slot: number;
+    since: number | null;
+  } | null = null;
 
   const system = (s: SystemStatus) => {
     const t = (s.ts ?? Math.floor(Date.now() / 1000)) * 1000;
@@ -108,20 +112,55 @@ function recordSeries(qc: QueryClient) {
       sinr: m.signal?.sinr ?? null,
     });
   };
-  const rate = (d: DataLike) => {
-    const b = d.bytes;
-    if (!b) return;
+  const rate = (s: DashboardStatus) => {
+    const d = s.data?.ok ? s.data.data : null;
+    const radio = s.modem?.ok ? s.modem.data.signal : null;
     const now = Date.now();
     const prev = prevBytes;
-    prevBytes = { ...b, t: now };
-    // a counter that went back is a new connection: start again from here
-    if (!prev || b.rx < prev.rx || b.tx < prev.tx) return;
-    const dt = (now - prev.t) / 1000;
-    if (dt < 0.5) return;
+    const next =
+      d?.state === "connected" && d.bytes
+        ? { ...d.bytes, t: now, device: d.device, slot: d.slot, since: d.since_s }
+        : null;
+    const dt = prev ? (now - prev.t) / 1000 : 0;
+    let rx: number | null = null;
+    let tx: number | null = null;
+    if (
+      prev &&
+      next &&
+      next.device === prev.device &&
+      next.slot === prev.slot &&
+      (next.since == null || prev.since == null || next.since >= prev.since) &&
+      next.rx >= prev.rx &&
+      next.tx >= prev.tx &&
+      dt >= 0 &&
+      dt <= STALE / 1000
+    ) {
+      // The initial poll and a live lease often return the same counters in quick succession.
+      if (dt < 0.5) return;
+      rx = (next.rx - prev.rx) / dt;
+      tx = (next.tx - prev.tx) / dt;
+    }
+    prevBytes = next;
+    // Use the proxy's cached health observation. The graph must never start another probe.
+    const proxy = qc.getQueryState<ProxyStatus>(proxyKeys.status);
+    const p = proxy?.data;
+    const delay =
+      proxy?.status === "success" &&
+      now - proxy.dataUpdatedAt <= STALE &&
+      p?.state === "running" &&
+      p.routing !== "direct" &&
+      !p.blocked &&
+      p.health?.online &&
+      p.health.node_ok
+        ? p.health.delay_ms
+        : null;
     append("rate", {
       t: now,
-      rx: (b.rx - prev.rx) / dt,
-      tx: (b.tx - prev.tx) / dt,
+      rx,
+      tx,
+      rsrp: radio?.rsrp ?? null,
+      sinr: radio?.sinr ?? null,
+      delay_ms: delay != null && delay > 0 ? delay : null,
     });
   };
 
@@ -134,7 +173,7 @@ function recordSeries(qc: QueryClient) {
     else if (same(key, signalKeys.status)) signal(data as ModemLike);
     else if (same(key, STATUS_KEY)) {
       const s = data as DashboardStatus;
-      if (s.data?.ok) rate(s.data.data as DataLike);
+      rate(s);
       if (s.modem?.ok) signal(s.modem.data as ModemLike);
       if (s.system?.ok) system(s.system.data as unknown as SystemStatus);
     }

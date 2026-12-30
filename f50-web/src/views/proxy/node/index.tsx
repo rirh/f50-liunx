@@ -93,9 +93,9 @@ function NodeEditor({
   const qc = useQueryClient();
   const existing = id ? allNodes(profile).find((n) => n.id === id) : undefined;
   const isLocal = !!existing && profile.local_nodes.some((n) => n.id === id);
-  const [form, setForm] = useState<NodeForm>(
-    () => (existing && parseLink(existing.link)) || emptyForm(),
-  );
+  const [original] = useState(() => (existing ? parseLink(existing.link) : null));
+  const [form, setForm] = useState<NodeForm>(() => original ?? emptyForm());
+  const incompatible = existing && /^onlink:\/\//i.test(existing.link) && !original;
   const [type, setType] = useState<EditorType>(
     existing
       ? form.protocol
@@ -337,6 +337,12 @@ function NodeEditor({
           </Card>
         ) : (
           <>
+            {incompatible && (
+              <Alert variant="destructive">
+                <AlertTitle>{t("proxy.node.broken")}</AlertTitle>
+                <AlertDescription>{t("proxy.node.onlinkRefresh")}</AlertDescription>
+              </Alert>
+            )}
             {!existing && (
               <Card>
                 <CardHeader>
@@ -455,7 +461,7 @@ function NodeEditor({
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={latency === "pending" || !!existing.problem}
+                      disabled={latency === "pending" || !!existing.problem || incompatible}
                       aria-busy={latency === "pending"}
                       onClick={() => void probe(existing.id)}
                     >

@@ -55,15 +55,15 @@ export const NodeRow = memo(function NodeRow({
         }
       }}
       className={cn(
-        "group/row flex flex-col gap-1 px-3 py-2 outline-none focus-visible:bg-muted/60 md:squircle md:rounded-lg md:px-2.5 md:py-2",
-        "transition-[background-color,scale] duration-300 ease-(--ease-apple) motion-reduce:transition-none",
+        "group/row flex flex-col gap-1.5 px-3.5 py-2.5 outline-none focus-visible:bg-muted/60 md:rounded-xl md:px-3 md:py-2.5",
+        "transition-[background-color,box-shadow,scale] duration-250 ease-(--ease-apple) motion-reduce:transition-none",
         selected
-          ? "bg-primary/[0.07] md:bg-primary/[0.11]"
+          ? "bg-primary/[0.08] md:bg-primary/[0.10] md:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_32%,transparent)]"
           : cn(
-              "md:bg-card",
+              "md:bg-card md:shadow-[inset_0_0_0_1px_rgba(0,0,0,0.05)] dark:md:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.07)]",
               !bad &&
                 !disabled &&
-                "cursor-pointer hover:bg-muted/50 md:hover:bg-(--tile-hover) md:active:scale-[0.98]",
+                "cursor-pointer hover:bg-muted/50 md:hover:bg-(--tile-hover) md:hover:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_22%,transparent)] md:active:scale-[0.985]",
             ),
       )}
     >

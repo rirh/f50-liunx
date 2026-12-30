@@ -7,8 +7,8 @@
  */
 import { useSyncExternalStore } from "react";
 
-/** About four minutes of 2-3 s readings. */
-export const KEEP = 120;
+/** About fifteen minutes of 3 s readings. */
+export const KEEP = 300;
 
 export interface SystemPoint {
   t: number;
@@ -27,9 +27,13 @@ export interface SignalPoint {
 
 export interface RatePoint {
   t: number;
-  /** Bytes per second since the previous reading. */
-  rx: number;
-  tx: number;
+  /** Cellular bytes per second. A reconnect or a missed interval breaks the series. */
+  rx: number | null;
+  tx: number | null;
+  /** Values observed at the same dashboard update. */
+  rsrp: number | null;
+  sinr: number | null;
+  delay_ms: number | null;
 }
 
 interface Series {
@@ -40,7 +44,41 @@ interface Series {
 
 type Name = keyof Series;
 
-let state: Series = { system: [], signal: [], rate: [] };
+const STORAGE_KEY = "f50-series-v1";
+/** Discard cached samples older than 20 minutes on reload. */
+const MAX_AGE_MS = 20 * 60_000;
+
+function loadSeries(): Series {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return { system: [], signal: [], rate: [] };
+    const parsed = JSON.parse(raw) as Partial<Series>;
+    const cutoff = Date.now() - MAX_AGE_MS;
+    const clean = <T extends { t: number }>(list: unknown): T[] =>
+      Array.isArray(list)
+        ? (list as T[])
+            .filter((p) => p && typeof p.t === "number" && p.t >= cutoff)
+            .slice(-KEEP)
+        : [];
+    return {
+      system: clean<SystemPoint>(parsed.system),
+      signal: clean<SignalPoint>(parsed.signal),
+      rate: clean<RatePoint>(parsed.rate),
+    };
+  } catch {
+    return { system: [], signal: [], rate: [] };
+  }
+}
+
+function saveSeries(next: Series) {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // storage unavailable or quota exceeded: fall back to memory only
+  }
+}
+
+let state: Series = loadSeries();
 const listeners = new Set<() => void>();
 
 export function append<N extends Name>(name: N, point: Series[N][number]) {
@@ -49,12 +87,18 @@ export function append<N extends Name>(name: N, point: Series[N][number]) {
   // the same reading seen twice (a push and a poll that crossed) is kept once
   if (last && last.t === point.t) return;
   state = { ...state, [name]: [...list, point].slice(-KEEP) };
+  saveSeries(state);
   for (const l of listeners) l();
 }
 
 /** Forgets everything (a logout, another device). */
 export function resetSeries() {
   state = { system: [], signal: [], rate: [] };
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
+  }
   for (const l of listeners) l();
 }
 

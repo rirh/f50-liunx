@@ -143,6 +143,11 @@ impl System {
         objects::objects(self)
     }
 
+    /// Use the cellular ledger's clock decision for client history as well.
+    pub fn set_traffic_clock_trusted(&self, trusted: bool) {
+        self.inner.client_traffic.set_clock_trusted(trusted);
+    }
+
     /// What the LEDs show from now on (the binary feeds this from the modem, data and Wi-Fi crates).
     pub fn set_led_inputs(&self, inputs: LedInputs) {
         self.inner.leds.inputs.send_if_modified(|cur| {

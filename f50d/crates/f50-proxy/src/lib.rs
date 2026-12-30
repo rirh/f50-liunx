@@ -138,6 +138,7 @@ impl Proxy {
                 firewall: true,
                 blocked: false,
                 delays: HashMap::new(),
+                entry_cooldowns: HashMap::new(),
                 retry_at: None,
             }),
             upstream: watch::Sender::new(None),

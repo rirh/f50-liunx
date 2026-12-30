@@ -1,25 +1,22 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AnimatedNumber } from "@/components/f50/animated-number";
 import { FillMeter } from "@/components/f50/fill-meter";
 import { t } from "@/i18n";
-import { copyText } from "@/lib/clipboard";
 import { formatBytes, formatDuration } from "@/lib/format";
 import { useSeries } from "@/lib/series";
-import { cn, tempShare, tempTone } from "@/lib/utils";
+import { tempShare, tempTone } from "@/lib/utils";
 import { getIdentity } from "@/views/cellular/signal/api";
 import { getInfo, systemKeys } from "@/views/system/overview/api";
 import { useQuery } from "@tanstack/react-query";
 import {
-  CheckIcon,
   ChevronRightIcon,
-  CopyIcon,
   CpuIcon,
   HardDriveIcon,
   MemoryStickIcon,
   ThermometerIcon,
 } from "lucide-react";
-import { toast } from "@/components/ui/toast";
+import { CopyTag, maskMiddle } from "./copy-tag";
+import { F50HardwareVisual } from "./f50-hardware-visual";
 import type { DashboardStatus } from "../types";
 
 const ok = <T,>(p: { ok: true; data: T } | { ok: false } | undefined) =>
@@ -39,71 +36,8 @@ const pct = (digits: number) => (n: number | null) =>
 const celsius = (n: number | null | undefined) =>
   n == null ? "—" : `${n.toFixed(1)} °C`;
 
-/**
- * A private figure shown masked in the middle (138****5678): the tag is the copy button and copies the whole value,
- * its small icon a tick once copied.
- */
-function CopyTag({
-  label,
-  value,
-  shown,
-}: {
-  label: string;
-  value: string;
-  shown: string;
-}) {
-  const [copied, setCopied] = useState(false);
-  const copy = () =>
-    copyText(value).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      },
-      () => toast.error(t("dashboard.device.copyFailed")),
-    );
-  const Icon = copied ? CheckIcon : CopyIcon;
-  return (
-    <button
-      type="button"
-      className="group/tag inline-flex h-5 min-w-0 cursor-pointer items-center gap-1 overflow-hidden rounded-[5px] bg-foreground/[0.06] ps-1.5 pe-1 text-2xs leading-none tabular-nums transition-colors outline-none hover:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-ring/50"
-      title={copied ? t("common.action.copied") : t("common.action.copy")}
-      aria-label={`${label} ${shown}, ${t("common.action.copy")}`}
-      onClick={() => void copy()}
-    >
-      <span className="shrink-0 font-semibold text-muted-foreground/80">
-        {label}
-      </span>
-      <span className="truncate font-medium text-foreground/80">{shown}</span>
-      <Icon
-        aria-hidden
-        className={cn(
-          "size-3 shrink-0",
-          copied
-            ? "text-[#248A3D] dark:text-[#30D158]"
-            : "text-muted-foreground/70 group-hover/tag:text-foreground",
-        )}
-      />
-    </button>
-  );
-}
-
-/** Keeps `head` and `tail` characters and stars the rest: 867306062456515 -> 8673*******6515. */
-const maskMiddle = (v: string, head: number, tail: number) =>
-  v.length <= head + tail
-    ? v
-    : v.slice(0, head) + "*".repeat(v.length - head - tail) + v.slice(-tail);
-
-/** The own number as 138****5678; a +86 number keeps its country code apart (+86 138****5678). */
-const maskNumber = (n: string) => {
-  const local = /^\+86(\d{11})$/.exec(n);
-  return local ? `+86 ${maskMiddle(local[1], 3, 4)}` : maskMiddle(n, 3, 4);
-};
-
-/**
- * The modem's IMEI and the SIM's own number (f50d keeps both read; a write-access method, which the signed-in root
- * has), set quietly after the uptime as tags, masked in the middle; a click copies the whole value.
- */
-function IdentityTags() {
+/** The modem's IMEI belongs to the F50 hardware card; click to copy the full value. */
+function ImeiTag() {
   const q = useQuery({
     queryKey: ["modem", "identity"],
     queryFn: ({ signal }) => getIdentity(signal),
@@ -111,27 +45,33 @@ function IdentityTags() {
     retry: false,
   });
   const imei = q.data?.ident?.imei;
-  const number = q.data?.msisdn;
+  if (!imei) return null;
+  return <CopyTag label="IMEI" value={imei} shown={maskMiddle(imei, 4, 4)} />;
+}
+
+/** Real ZTE F50 5G+ studio photo with live NETWORK & WIFI LED indicators on a subtle surface pad. */
+function DeviceMark({ s }: { s: DashboardStatus }) {
+  const data = ok(s.data);
+  const wifi = ok(s.wifi);
+  const system = ok(s.system);
   return (
-    <>
-      {imei && (
-        <CopyTag label="IMEI" value={imei} shown={maskMiddle(imei, 4, 4)} />
-      )}
-      {number && (
-        <CopyTag
-          label={t("dashboard.device.number")}
-          value={number}
-          shown={maskNumber(number)}
-        />
-      )}
-    </>
+    <div className="flex shrink-0 items-center justify-center rounded-xl bg-muted/65 p-1.5">
+      <F50HardwareVisual
+        className="mx-0 w-[62px] shrink-0"
+        cellularState={
+          data?.state === "connected"
+            ? "connected"
+            : data?.state === "connecting"
+              ? "connecting"
+              : "down"
+        }
+        wifiOn={!!wifi?.enabled && !wifi.client_mode}
+        hot={!!system?.heat_alarm}
+      />
+    </div>
   );
 }
 
-/**
- * The device itself, beside the network card: its name, model and uptime, then CPU, memory, storage and the hottest
- * zone as background-filled figures; the IMEI and own number are tags after the uptime (the same tiles as the system page).
- */
 export function SystemCard({ s }: { s: DashboardStatus }) {
   const info = useQuery({
     queryKey: systemKeys.info,
@@ -156,8 +96,9 @@ export function SystemCard({ s }: { s: DashboardStatus }) {
   const uptime = system?.uptime ?? i?.uptime ?? null;
 
   return (
-    <article className="flex flex-col gap-3 rounded-2xl bg-card p-4 text-card-foreground">
-      <div className="flex min-w-0 items-center gap-2">
+    <article className="@container flex flex-col gap-3 rounded-2xl bg-card p-4 text-card-foreground">
+      <div className="flex min-w-0 items-center gap-3">
+        <DeviceMark s={s} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Link
             to="/system/overview"
@@ -172,7 +113,7 @@ export function SystemCard({ s }: { s: DashboardStatus }) {
               </span>
             )}
           </Link>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs whitespace-nowrap text-muted-foreground">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs whitespace-nowrap text-muted-foreground">
             <span className="shrink-0">
               {uptime == null
                 ? "—"
@@ -185,8 +126,8 @@ export function SystemCard({ s }: { s: DashboardStatus }) {
                 · {t("dashboard.hero.hot")}
               </span>
             )}
-            <IdentityTags />
-          </span>
+            <ImeiTag />
+          </div>
         </div>
         <Link
           to="/system/overview"
@@ -199,7 +140,7 @@ export function SystemCard({ s }: { s: DashboardStatus }) {
           />
         </Link>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2 @2xl:grid-cols-4 [&>div]:px-2 [&>div>div:first-child]:flex-wrap [&>div>div:first-child]:gap-1">
         <FillMeter
           icon={CpuIcon}
           label={t("dashboard.hero.cpu")}

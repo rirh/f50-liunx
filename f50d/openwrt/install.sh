@@ -45,6 +45,7 @@ if [ -n "$WEB" ]; then
     mkdir -p "$R/www"
     rm -f "$R/www/index.html"
     cp -R "$WEB"/. "$R/www/"
+    sh "$SRC/web-permissions.sh" "$WEB" "$R/www"
 fi
 
 # enabled at boot: the S (and K) links rc.common would make

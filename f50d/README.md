@@ -111,7 +111,7 @@ response `data` schemas are inferred from sampled replies (shape only, never val
 `/ubus` JSON-RPC call with the console's login.
 
 Every object is `f50.<area>`; `f50.meta describe` returns the whole table (methods, access, field rules), and
-`f50.status get` the dashboard in one call. Over HTTP, uhttpd's `/ubus` JSON-RPC with an rpcd session:
+`f50.status get` returns the dashboard's live summary. Over HTTP, uhttpd's `/ubus` JSON-RPC with an rpcd session:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"call","params":["<session>","f50.status","get",{}]}
@@ -120,6 +120,27 @@ Every object is `f50.<area>`; `f50.meta describe` returns the whole table (metho
 The daemon writes the rpcd ACL generated from the method table (`/usr/share/rpcd/acl.d/f50.json`: `f50-read`, every
 read method; `f50-admin`, everything) and reloads rpcd when it changed. `f50.proto` and `f50.daemon` are for the
 device itself and are in no ACL.
+
+### Dashboard history
+
+`f50.history get` is a read-only, separate request. The daemon samples the bearer, radio snapshot, temperature
+alarm and proxy status every 15 seconds even with the console closed. No additional external probe is run.
+The reply covers the last 24 hours in five-minute slots and contains up to 96 recent events, newest first.
+Timestamps are Unix seconds. In each slot `at` is the aligned start, `from` and `until` bound the observed range,
+and `rx_bps` / `tx_bps` are bytes per second. Absent slots and null measurements represent missing observations.
+
+- Cellular uptime is `online_s / coverage_s`, based on the bearer state. A reconnect between two readings can
+  produce both events at the same timestamp. Sampling cannot measure every short outage.
+- `traffic_s` counts valid cellular counter intervals. `proxy_share_pct` estimates node payload as a fraction of
+  cellular bytes over the same `paired_s`. One Node's `up` and `down` exclude direct routes. Wi-Fi uplinks, reset
+  counters and unmatched intervals are skipped. The estimate is null when the totals cannot be compared.
+- The admin-only `f50.system clients` keeps its lifetime `traffic` field. Its additional `traffic_window` includes
+  per-MAC rates over `interval_ms`, rolling totals for `covered_s` and recently active offline clients. Up to 256
+  ranked MACs plus online clients are returned. The public history contains no client identifiers.
+- The two rolling windows wait for the cellular ledger's clock trust. Early intervals, restarts and long gaps do
+  not contribute invented traffic. Edge buckets are prorated. Network history is saved every 30 minutes in
+  `/etc/f50d/network-history.json`. Client history uses 25 rotating hourly files under `/etc/f50d/client-traffic-24h/`
+  with five-minute checkpoints. Both are saved on orderly shutdown. A power loss can lose uncheckpointed data.
 
 ## OpenWrt integration
 

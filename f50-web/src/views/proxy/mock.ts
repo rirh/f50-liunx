@@ -80,7 +80,7 @@ function node(
 }
 
 const reality = (host: string, name: string) =>
-  `onlink://example-device-secret@${host}:443?security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#${encodeURIComponent(name)}`;
+  `onlink://example-device-secret@${host}:443?wire=3&security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#${encodeURIComponent(name)}`;
 
 const sub: Subscription = {
   id: "s1",
@@ -103,7 +103,7 @@ const sub: Subscription = {
     node(
       "s1-7",
       "日本 Tokyo Link",
-      "onlink://example-device-secret@jp1.example.com:8443?security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#%E6%97%A5%E6%9C%AC%20Tokyo%20Link",
+      "onlink://example-device-secret@jp1.example.com:8443?wire=3&security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=Zx3m1Ue0nJ7m5aH2gS8kXq3w9pB0uYvLr6tC4dE5fG&sid=6ba85179#%E6%97%A5%E6%9C%AC%20Tokyo%20Link",
     ),
     node(
       "s1-5",
@@ -133,7 +133,7 @@ let profile: Profile = {
     node(
       "L2",
       "落地 OnLink",
-      "onlink://example-device-secret@198.51.100.4:443?security=tls&sni=node.example.com#OnLink",
+      "onlink://example-device-secret@198.51.100.4:443?wire=3&security=tls&sni=node.example.com#OnLink",
       { via: "s1-1" },
     ),
   ],

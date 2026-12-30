@@ -125,23 +125,24 @@ export function NodeGroup({
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} asChild>
       <Card
+        size="sm"
         className={cn(
           "gap-0 py-0",
           bare &&
-            "md:overflow-visible md:rounded-none md:bg-transparent md:ring-0",
+            "rounded-[18px] md:overflow-visible md:rounded-none md:bg-transparent md:shadow-none md:ring-0",
         )}
       >
         <div
           className={cn(
-            "flex min-h-10 items-center gap-0.5 pr-1.5",
-            bare && "md:min-h-8 md:pr-0",
+            "flex min-h-11 items-center gap-1 pr-2",
+            bare && "md:min-h-8 md:px-0.5 md:pr-0 md:pb-2",
           )}
         >
           <CollapsibleTrigger
             className={cn(
-              "flex min-w-0 flex-1 flex-col justify-center self-stretch py-1.5 pl-3 text-left outline-none focus-visible:bg-muted/60",
+              "flex min-w-0 flex-1 flex-col justify-center self-stretch py-2 pl-3.5 text-left outline-none focus-visible:bg-muted/60",
               bare &&
-                "md:flex-row md:items-baseline md:justify-start md:gap-2 md:rounded-md md:py-1 md:pl-0.5",
+                "md:flex-row md:items-baseline md:justify-start md:gap-2.5 md:rounded-md md:py-1 md:pl-0",
             )}
           >
             <span
@@ -156,7 +157,7 @@ export function NodeGroup({
               <span
                 className={cn(
                   "truncate text-[11px] text-muted-foreground tabular-nums",
-                  bare && "md:min-w-0",
+                  bare && "md:min-w-0 md:text-xs",
                 )}
               >
                 {description}
@@ -181,7 +182,7 @@ export function NodeGroup({
           forceMount
           inert={!open}
           className={cn(
-            "overflow-hidden border-t",
+            "overflow-hidden border-t border-border/70",
             bare && "md:border-t-0",
             contentClassName,
           )}

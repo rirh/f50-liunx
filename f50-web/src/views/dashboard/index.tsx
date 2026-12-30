@@ -1,87 +1,166 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { useLiveTopic, usePoll } from "@/hooks/use-live";
-import { useStaggerIn } from "@/hooks/use-motion";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
+import { usePoll } from "@/hooks/use-live";
+import { prefersReducedMotion, useStaggerIn } from "@/hooks/use-motion";
 import { t } from "@/i18n";
 import { errorMessage } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { ClientsCard } from "@/views/system/overview/components/clients-card";
 import { getCardSummary, simKeys } from "@/views/cellular/sim/api";
 import { daysUntil } from "@/views/cellular/sim/presets";
+import { useProxyStatus } from "@/views/proxy/queries";
+import { getClients, systemKeys } from "@/views/system/overview/api";
 import { useQuery } from "@tanstack/react-query";
 import {
   CalendarClockIcon,
   CheckCircle2Icon,
+  ChevronRightIcon,
   RefreshCwIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import { STATUS_KEY, getStatus } from "./api";
-import { DeviceCard } from "./components/device-card";
+import { CellularHubCard } from "./components/cellular-hub-card";
+import { ClientOverview } from "./components/client-overview";
+import { onlineClients, wifiQuality } from "./components/client-stats";
+import { NetworkHistory } from "./components/network-history";
 import { ProxyCard } from "./components/proxy-card";
 import { ServiceList } from "./components/service-list";
 import { Shortcuts } from "./components/shortcuts";
 import { SystemCard } from "./components/system-card";
-import { UnreadSms } from "./components/unread-sms";
 import { issuesOf } from "./health";
+import {
+  type HistoryFocus,
+  historyRestricted,
+  useDashboardHistory,
+} from "./history";
 import type { DashboardStatus } from "./types";
 
-const POLL_MS = 3000;
-
-/** "All good", or how many things need a look (hover for which). */
-function Health({ s }: { s: DashboardStatus }) {
-  const issues = issuesOf(s);
-  if (issues.length === 0)
+function Health({
+  s,
+  proxy,
+  stale,
+}: {
+  s: DashboardStatus;
+  proxy: ReturnType<typeof useProxyStatus>;
+  stale: boolean;
+}) {
+  const clients = useQuery({
+    queryKey: systemKeys.clients,
+    queryFn: getClients,
+    enabled: false,
+  });
+  const issues = issuesOf(s, proxy.isError ? undefined : proxy.data);
+  if (proxy.isError)
+    issues.push({
+      bad: false,
+      to: "/proxy",
+      text: t("dashboard.network.proxyUnavailable"),
+    });
+  const wifi = s.wifi?.ok ? s.wifi.data : undefined;
+  if (wifi?.enabled && !wifi.client_mode && clients.isSuccess) {
+    const count = onlineClients(clients.data, wifi).filter(
+      (c) => c.connection === "wifi" && wifiQuality(c.signal) === "weak",
+    ).length;
+    if (count)
+      issues.push({
+        bad: false,
+        to: "/system/overview",
+        text: t("dashboard.network.weakWifi", { count }),
+      });
+  }
+  if (!issues.length) {
+    if (stale || proxy.isPending) return null;
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-[#34C759]/12 px-2.5 py-1 text-xs font-medium text-[#248A3D] dark:text-[#30D158]">
-        <CheckCircle2Icon aria-hidden className="size-3.5" />
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-2xs font-medium text-emerald-700 dark:text-emerald-400">
+        <CheckCircle2Icon aria-hidden className="size-3" />
         {t("dashboard.health.ok")}
       </span>
     );
-  const bad = issues.some((i) => i.bad);
+  }
+  const first = issues[0];
+  const chip = cn(
+    "inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-start text-2xs font-medium",
+    first.bad
+      ? "bg-destructive/10 text-destructive"
+      : "bg-amber-500/10 text-amber-800 dark:text-amber-400",
+  );
+  const badge = (
+    <>
+      <TriangleAlertIcon aria-hidden className="size-3 shrink-0" />
+      {first.text}
+    </>
+  );
+  if (issues.length === 1)
+    return (
+      <Link className={chip} to={first.to}>
+        {badge}
+      </Link>
+    );
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          tabIndex={0}
-          className={cn(
-            "inline-flex cursor-default items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium",
-            bad
-              ? "bg-[#FF3B30]/12 text-[#D70015] dark:text-[#FF453A]"
-              : "bg-[#FF9500]/14 text-[#C93400] dark:text-[#FF9F0A]",
-          )}
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={chip}
+          aria-label={t("dashboard.health.attention", { count: issues.length })}
         >
-          <TriangleAlertIcon aria-hidden className="size-3.5" />
-          {issues.length === 1
-            ? issues[0].text
-            : t("dashboard.health.attention", { count: issues.length })}
-        </span>
-      </TooltipTrigger>
-      {issues.length > 1 && (
-        <TooltipContent side="bottom" className="flex flex-col gap-0.5">
-          {issues.map((i) => (
-            <span key={i.text}>{i.text}</span>
-          ))}
-        </TooltipContent>
-      )}
-    </Tooltip>
+          {badge} <span className="ms-1">+{issues.length - 1}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="max-h-[65svh] gap-0 overflow-y-auto p-1.5">
+        {issues.map(({ text, bad, to }) => (
+          <Link
+            key={text}
+            to={to}
+            className="flex items-center gap-2 rounded-lg p-2.5 text-sm hover:bg-muted"
+          >
+            <span
+              className={cn(
+                "size-2 shrink-0 rounded-full",
+                bad ? "bg-destructive" : "bg-amber-500",
+              )}
+            />
+            {text}
+            <ChevronRightIcon className="ms-auto size-4 text-muted-foreground" />
+          </Link>
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }
 
-/** Network and connected devices on the left. The F50's status and controls on the right. */
 export default function DashboardPage() {
+  const poll = usePoll(3000, "status");
   const query = useQuery({
     queryKey: STATUS_KEY,
     queryFn: getStatus,
-    refetchInterval: usePoll(POLL_MS, "status"),
+    refetchInterval: poll,
   });
+  const proxy = useProxyStatus();
+  const history = useDashboardHistory();
+  const readings = historyRestricted(history.error) ? undefined : history.data;
+  const [focus, setFocus] = useState<HistoryFocus>();
+  const chart = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const s = query.data;
+  useStaggerIn(page, !!s, "[data-reveal]");
+
+  const inspect = (selection: HistoryFocus) => {
+    setFocus(selection);
+    chart.current?.focus({ preventScroll: true });
+    chart.current?.scrollIntoView({
+      block: "start",
+      behavior: prefersReducedMotion() ? "instant" : "smooth",
+    });
+  };
+
   const cardSummary = useQuery({
     queryKey: simKeys.cardSummary,
     queryFn: getCardSummary,
@@ -94,32 +173,9 @@ export default function DashboardPage() {
     cardSummary.data &&
     cardExpDays != null &&
     cardExpDays <= (cardSummary.data.remind_days || 15);
-  const live = useLiveTopic("status");
-  const s = query.data;
-  const page = useRef<HTMLDivElement>(null);
-  useStaggerIn(page, !!s, "[data-reveal]");
-
-  const aside = s && (
-    <>
-      <Health s={s} />
-      {!live && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          disabled={query.isFetching}
-          aria-busy={query.isFetching}
-          aria-label={t("common.action.refresh")}
-          title={t("common.action.refresh")}
-          onClick={() => query.refetch()}
-        >
-          <RefreshCwIcon className={cn(query.isFetching && "animate-spin")} />
-        </Button>
-      )}
-    </>
-  );
 
   return (
-    <div ref={page} className="flex flex-col gap-4">
+    <div ref={page} className="flex min-w-0 flex-col gap-3 sm:gap-4">
       {query.isError && (
         <Alert variant="destructive">
           <AlertTitle>
@@ -128,7 +184,6 @@ export default function DashboardPage() {
           <AlertDescription>{errorMessage(query.error)}</AlertDescription>
         </Alert>
       )}
-
       {showExpiryAlert && cardSummary.data && cardExpDays != null && (
         <Alert variant={cardExpDays < 0 ? "destructive" : "default"}>
           <CalendarClockIcon className="size-4" />
@@ -162,46 +217,92 @@ export default function DashboardPage() {
       )}
 
       {s ? (
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-4 @min-[58rem]/main:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+          {/* Left Column (Primary Telemetry Heatmap): Unified 5G Cellular Hub + Wi-Fi & Clients */}
           <div className="flex min-w-0 flex-col gap-4">
-            <div data-reveal>
-              <DeviceCard s={s} />
-            </div>
-            <div data-reveal>
-              <ProxyCard />
-            </div>
-            <div data-reveal>
-              <ClientsCard
-                compact
-                wifiClients={s.wifi?.ok ? s.wifi.data.clients : undefined}
+            <div
+              ref={chart}
+              tabIndex={-1}
+              data-reveal
+              className="min-w-0 scroll-mt-4 outline-none"
+            >
+              <CellularHubCard
+                s={s}
+                history={readings}
+                focus={focus}
+                onClearFocus={() => setFocus(undefined)}
               />
             </div>
-            {s.sms?.ok && s.sms.data.unread > 0 && (
-              <UnreadSms unread={s.sms.data.unread} />
-            )}
+            <div data-reveal className="min-w-0">
+              <ClientOverview s={s} />
+            </div>
           </div>
+
+          {/* Right Column (Control & System Heatmap): Hardware & System, Proxy, Services, 24h History, Shortcuts */}
           <div className="flex min-w-0 flex-col gap-4">
-            <div data-reveal>
+            <div data-reveal className="min-w-0">
               <SystemCard s={s} />
             </div>
-            <div data-reveal>
-              <ServiceList s={s} aside={aside} />
+            <div data-reveal className="min-w-0 empty:hidden">
+              <ProxyCard
+                status={proxy.isError ? undefined : proxy.data}
+                at={proxy.dataUpdatedAt}
+              />
             </div>
-            <div data-reveal>
+            <div data-reveal className="min-w-0">
+              <ServiceList
+                s={s}
+                aside={
+                  <div className="flex items-center gap-1.5">
+                    <Health s={s} proxy={proxy} stale={query.isError} />
+                    {poll && (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="size-7 text-muted-foreground"
+                        disabled={query.isFetching}
+                        aria-busy={query.isFetching}
+                        aria-label={t("common.action.refresh")}
+                        title={t("common.action.refresh")}
+                        onClick={() => void query.refetch()}
+                      >
+                        <RefreshCwIcon
+                          className={cn(
+                            "size-3.5",
+                            query.isFetching && "animate-spin",
+                          )}
+                        />
+                      </Button>
+                    )}
+                  </div>
+                }
+              />
+            </div>
+            <div data-reveal className="min-w-0">
+              <NetworkHistory
+                history={readings}
+                error={history.error}
+                retry={() => void history.refetch()}
+                onFocus={inspect}
+              />
+            </div>
+            <div data-reveal className="min-w-0">
               <Shortcuts />
             </div>
           </div>
         </div>
       ) : (
         query.isPending && (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 gap-4 @min-[58rem]/main:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
             <div className="flex flex-col gap-4">
-              <Skeleton className="h-[430px] rounded-2xl" />
-              <Skeleton className="h-[200px] rounded-2xl" />
+              <Skeleton className="h-44 rounded-2xl" />
+              <Skeleton className="h-56 rounded-2xl" />
+              <Skeleton className="h-44 rounded-2xl" />
             </div>
             <div className="flex flex-col gap-4">
-              <Skeleton className="h-[245px] rounded-2xl" />
-              <Skeleton className="h-[380px] rounded-2xl" />
+              <Skeleton className="h-48 rounded-2xl" />
+              <Skeleton className="h-36 rounded-2xl" />
+              <Skeleton className="h-56 rounded-2xl" />
             </div>
           </div>
         )

@@ -21,7 +21,7 @@ const TONES = [
 
 interface Kind {
   label: string;
-  key: "rsrp" | "sinr";
+  key: "rsrp" | "sinr" | "rsrq";
   unit: string;
   /** The value range the bar height spans. */
   floor: number;
@@ -30,7 +30,7 @@ interface Kind {
   steps: [number, number, number, number];
 }
 
-const KINDS: Record<"rsrp" | "sinr", Kind> = {
+const KINDS: Record<Kind["key"], Kind> = {
   rsrp: {
     label: "RSRP",
     key: "rsrp",
@@ -46,6 +46,14 @@ const KINDS: Record<"rsrp" | "sinr", Kind> = {
     floor: -5,
     ceil: 30,
     steps: [20, 13, 5, 0],
+  },
+  rsrq: {
+    label: "RSRQ",
+    key: "rsrq",
+    unit: "dB",
+    floor: -25,
+    ceil: -3,
+    steps: [-8, -11, -14, -17],
   },
 };
 
@@ -71,20 +79,14 @@ function SignalCell({ kind, points }: { kind: Kind; points: SignalPoint[] }) {
   const pad = BAR_COUNT - recent.length;
   return (
     <div className="group/panel flex min-w-0 flex-col gap-1">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-col items-start gap-0.5">
         <span className="text-xs text-muted-foreground">{kind.label}</span>
-        <span className="tabular-nums text-sm font-semibold text-foreground">
-          {latest == null ? (
-            <span className="font-normal text-muted-foreground">
-              {t("dashboard.device.probing")}
-            </span>
-          ) : (
-            <AnimatedNumber value={latest} format={format} />
-          )}
+        <span className="text-xs font-semibold text-foreground tabular-nums">
+          <AnimatedNumber value={latest} format={format} />
         </span>
       </div>
       <div
-        className="grid h-3.5 shrink-0 items-end gap-[2px]"
+        className="grid h-3.5 shrink-0 items-end gap-px"
         style={{ gridTemplateColumns: `repeat(${BAR_COUNT}, minmax(0, 1fr))` }}
       >
         {Array.from({ length: pad }, (_, i) => (
@@ -138,9 +140,10 @@ function SignalCell({ kind, points }: { kind: Kind; points: SignalPoint[] }) {
 
 export function SignalGrid({ points }: { points: SignalPoint[] }) {
   return (
-    <div className="grid grid-cols-2 gap-x-5">
+    <div className="grid grid-cols-3 gap-x-3">
       <SignalCell kind={KINDS.rsrp} points={points} />
       <SignalCell kind={KINDS.sinr} points={points} />
+      <SignalCell kind={KINDS.rsrq} points={points} />
     </div>
   );
 }

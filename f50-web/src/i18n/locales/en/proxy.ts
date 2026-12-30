@@ -120,6 +120,8 @@ const m: Messages["proxy"] = {
     testAll: "Test all",
   },
   node: {
+    onlinkQUIC: "Direct connections prefer QUIC and fall back to current-version TCP on network failure. Leave both fields empty for TCP only.",
+    onlinkRefresh: "Refresh the subscription or import a new OnLink link with wire=3. Older links are unsupported.",
     viaTag: "via {name}",
     broken: "This node's settings are broken",
     via: "Proxy chain",
@@ -242,6 +244,7 @@ const m: Messages["proxy"] = {
       address: "Local address",
       version: "Version",
       name: "Name",
+      quicPort: "QUIC port",
       publicKey: "Public key",
       hopPorts: "Port hopping",
       security: "Security",
@@ -593,6 +596,10 @@ const m: Messages["proxy"] = {
       showAll: "Show all",
       route: { proxy: "Proxy", direct: "Direct", block: "Blocked" },
       proxied: "Proxy",
+      carrier: { cold: "New", standby: "Prewarmed", reuse: "Reused" },
+      fallback: "QUIC fallback to TCP",
+      quicRejected: "TCP-only exit · ICMP port unreachable sent",
+      synRetries: "SYN retransmissions ≥ {n}",
       col: {
         host: "Destination",
         source: "Device",
@@ -644,7 +651,7 @@ const m: Messages["proxy"] = {
     },
     failover: {
       label: "Switch nodes automatically",
-      hint: "When the selected node fails two checks in a row, switch to one in the same subscription that answers (disabled when Fail-closed is on)",
+      hint: "When the node goes down, prefer a different entry and switch after two successful forwarding checks. Disabled when Fail-closed is on.",
     },
     youtubeTCP: {
       label: "Prefer TCP for YouTube over OnLink",

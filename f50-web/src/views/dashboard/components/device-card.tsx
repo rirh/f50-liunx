@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { AnimatedNumber } from "@/components/f50/animated-number";
 import { Button } from "@/components/ui/button";
-import { type ChartConfig, ChartContainer } from "@/components/ui/chart";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,363 +12,194 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { usePoll } from "@/hooks/use-live";
 import { t } from "@/i18n";
-import { formatBytes, formatDuration, formatRate } from "@/lib/format";
-import { type RatePoint, useSeries } from "@/lib/series";
+import { formatBytes, formatDuration } from "@/lib/format";
+import { useSeries } from "@/lib/series";
 import { cn } from "@/lib/utils";
-import { ArrowDownIcon, ArrowUpIcon, EllipsisIcon } from "lucide-react";
-import { Area, AreaChart, YAxis } from "recharts";
+import { getCells, signalKeys } from "@/views/cellular/signal/api";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
 import { BalanceTile } from "./balance-tile";
 import { CarrierLogo } from "./carrier-logo";
 import { SignalGrid } from "./device-meters";
 import { SignalBars } from "./signal-bars";
 import { CARRIER_NAME, carrierOf } from "../carrier";
 import { DATA_PHASE_LABEL, RAT_LABEL, label } from "../labels";
-import type { DashboardStatus } from "../types";
+import type { DashboardStatus, Part } from "../types";
 
-const ok = <T,>(p: { ok: true; data: T } | { ok: false } | undefined) =>
-  p?.ok ? p.data : null;
+const ok = <T,>(p?: Part<T>) => (p?.ok ? p.data : null);
 
-const share = (
-  used: number | null | undefined,
-  total: number | null | undefined,
-) => (used != null && total ? (used / total) * 100 : null);
-
-/** "23.3 KB/s" -> ["23.3", "KB/s"], so the figure can be large and the unit small (as Apple's widgets set them). */
-const split = (s: string): [string, string] => {
-  const i = s.lastIndexOf(" ");
-  return i < 0 ? [s, ""] : [s.slice(0, i), s.slice(i + 1)];
-};
-
-const rateChart = {
-  rx: { label: "rx", color: "#0A84FF" },
-  tx: { label: "tx", color: "#34C759" },
-} satisfies ChartConfig;
-
-/** One direction of the live speed: arrow and label, the figure large, the unit small. */
-function Speed({ dir, value }: { dir: "down" | "up"; value: number | null }) {
-  const unit = split(formatRate(value))[1];
-  const Icon = dir === "down" ? ArrowDownIcon : ArrowUpIcon;
+function ServingCell() {
+  const cells = useQuery({
+    queryKey: signalKeys.cells,
+    queryFn: getCells,
+    refetchInterval: usePoll(5000, "cells"),
+  });
+  const detail = cells.data?.detail;
+  const nr = detail?.nr;
+  const lte = detail?.lte;
+  if (cells.isError || detail?.error || (!nr && !lte)) return null;
   return (
-    <div className="flex min-w-0 flex-col">
-      <span
-        className={cn(
-          "flex items-center gap-1 text-xs font-medium",
-          dir === "down"
-            ? "text-[#0A84FF]"
-            : "text-[#248A3D] dark:text-[#30D158]",
-        )}
-      >
-        <Icon aria-hidden className="size-3.5" strokeWidth={2.5} />
-        {t(dir === "down" ? "dashboard.hero.down" : "dashboard.hero.up")}
-      </span>
-      <span className="truncate">
-        <AnimatedNumber
-          value={value}
-          format={(v) => split(formatRate(v))[0]}
-          className="tabular-nums text-xl leading-tight font-semibold"
-        />
-        <span className="ms-1 text-sm font-medium text-muted-foreground">
-          {unit}
-        </span>
-      </span>
-    </div>
-  );
-}
-
-const DAY_MS = 86_400_000;
-
-/** The share of the billing cycle gone by: its days from `start` to `last`, less those left. */
-const cycleElapsed = (start: string, last: string, left: number) => {
-  const days = Math.round((Date.parse(last) - Date.parse(start)) / DAY_MS) + 1;
-  return days > 0 ? ((days - left) / days) * 100 : null;
-};
-
-/** One direction's recent curve, on its own scale, filled with a gradient of its colour down to nothing. */
-function SpeedChart({ k, points }: { k: "rx" | "tx"; points: RatePoint[] }) {
-  if (points.length < 2)
-    return (
-      <div className="flex h-10 items-center text-xs text-muted-foreground">
-        {t("dashboard.hero.collecting")}
-      </div>
-    );
-  return (
-    <ChartContainer
-      config={rateChart}
-      className="aspect-auto h-10 w-full"
-      aria-hidden
+    <Link
+      to="/cellular/signal"
+      className="flex items-start justify-between gap-2 text-xs hover:text-primary"
     >
-      <AreaChart
-        data={points}
-        margin={{ left: 0, right: 0, top: 6, bottom: 0 }}
-      >
-        <defs>
-          <linearGradient id={`dev-${k}`} x1="0" y1="0" x2="0" y2="1">
-            <stop
-              offset="0%"
-              stopColor={`var(--color-${k})`}
-              stopOpacity={0.45}
-            />
-            <stop
-              offset="70%"
-              stopColor={`var(--color-${k})`}
-              stopOpacity={0.12}
-            />
-            <stop
-              offset="100%"
-              stopColor={`var(--color-${k})`}
-              stopOpacity={0}
-            />
-          </linearGradient>
-        </defs>
-        <YAxis hide domain={[0, (max: number) => Math.max(max * 1.15, 1)]} />
-        <Area
-          dataKey={k}
-          type="monotone"
-          stroke={`var(--color-${k})`}
-          fill={`url(#dev-${k})`}
-          strokeWidth={1.75}
-          isAnimationActive={false}
-        />
-      </AreaChart>
-    </ChartContainer>
+      <span className="shrink-0 text-muted-foreground">{t("dashboard.network.serving")}</span>
+      <span className="text-end font-medium tabular-nums">
+        {nr && (
+          <span className="block">
+            {[nr.band > 0 ? `n${nr.band}` : "NR", nr.bw_mhz ? `${nr.bw_mhz} MHz` : null, `PCI ${nr.pci}`].filter(Boolean).join(" · ")}
+          </span>
+        )}
+        {lte && (
+          <span className="block">
+            {[lte.band > 0 ? `B${lte.band}` : "LTE", lte.bw, `PCI ${lte.pci}`].filter(Boolean).join(" · ")}
+          </span>
+        )}
+      </span>
+    </Link>
   );
 }
 
-/**
- * The network at a glance, most-looked-at first: the carrier's emblem, the generation and the link (state, SIM,
- * address); the live speed in large figures over its curve; the data used this cycle; the signal's recent readings;
- * the device's own state is the system card's (system-card.tsx). Sections are separated by hairlines, never
- * boxed. Data, the hotspot, USB, messages and the version are the service list's, so this card does not repeat them.
- */
 export function DeviceCard({ s }: { s: DashboardStatus }) {
   const modem = ok(s.modem);
   const data = ok(s.data);
-  const traffic = ok(s.traffic);
-  const balance = ok(s.balance);
-
-  const rates = useSeries("rate");
-  const rate = rates.at(-1);
   const signal = useSeries("signal");
-
   const carrier = carrierOf(modem?.operator);
-  const carrierName =
+  const name =
     (carrier && CARRIER_NAME[carrier]) ??
     modem?.operator ??
-    (modem?.registered
-      ? t("dashboard.hero.registered")
-      : t("dashboard.hero.noNetwork"));
-
-  const online = data?.state === "connected";
-  const dot = online
-    ? "bg-[#34C759]"
-    : data?.state === "failed" || !data
-      ? "bg-[#FF3B30]"
-      : data.state === "down"
-        ? "bg-muted-foreground/50"
-        : "bg-[#FF9500]";
-  const stateText = data
-    ? online && data.since_s != null
-      ? t("dashboard.data.connectedFor", { time: formatDuration(data.since_s) })
-      : label(DATA_PHASE_LABEL, data.state)
-    : t("common.state.readFailed");
-
-  const capped = !!traffic && traffic.cap.bytes > 0;
-  const used = traffic ? share(traffic.cycle.used, traffic.cap.bytes) : null;
-  // the background fills to the share of the cap used; with no cap, to how far the cycle has gone
-  const elapsed = traffic
-    ? cycleElapsed(
-        traffic.cycle.start,
-        traffic.cycle.last,
-        traffic.cycle.days_left,
-      )
-    : null;
-
-  const fill = Math.min(100, Math.max(0, (capped ? used : elapsed) ?? 0));
-  const fillTone =
-    traffic?.cap.level === "over"
-      ? "bg-destructive/15"
-      : traffic?.cap.level === "warn"
-        ? "bg-amber-500/18"
-        : capped
-          ? "bg-emerald-500/14"
-          : "bg-[#0A84FF]/10";
+    (modem?.registered ? t("dashboard.hero.registered") : t("dashboard.hero.noNetwork"));
+  const state = data?.state === "connected" && data.since_s != null
+    ? t("dashboard.data.connectedFor", { time: formatDuration(data.since_s) })
+    : data ? label(DATA_PHASE_LABEL, data.state) : t("common.state.readFailed");
 
   return (
-    <article
-      className="flex h-full flex-col overflow-hidden rounded-2xl bg-card text-card-foreground"
-      data-state={data?.state}
-    >
-      {/* 1 · the network: carrier, generation, state, bars */}
-      <header className="flex items-center gap-3 px-4 pt-3.5 pb-2">
-        <CarrierLogo carrier={carrier} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <Link
-              to="/cellular/signal"
-              className="truncate text-base leading-tight font-semibold hover:text-primary"
-            >
-              {carrierName}
-            </Link>
+    <article className="flex min-w-0 flex-col gap-3.5 rounded-2xl bg-card p-4 text-card-foreground">
+      <header className="flex items-center gap-2.5">
+        <CarrierLogo carrier={carrier} className="size-10" />
+        <div className="min-w-0 flex-1">
+          <Link to="/cellular/signal" className="flex flex-wrap items-center gap-x-1.5 gap-y-1 hover:text-primary">
+            <h2 className="max-w-full truncate text-base font-semibold">{name}</h2>
             {modem?.registered && modem.rat && (
-              <span className="shrink-0 rounded-[5px] bg-foreground px-1.5 py-px text-2xs leading-4 font-semibold text-background">
+              <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
                 {label(RAT_LABEL, modem.rat)}
               </span>
             )}
-            {modem?.roaming && (
-              <span className="shrink-0 rounded-[5px] bg-[#FF9500]/15 px-1.5 py-px text-2xs leading-4 font-semibold text-[#C93400] dark:text-[#FF9F0A]">
-                {t("dashboard.hero.roaming")}
-              </span>
-            )}
+          </Link>
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            <span className={cn("size-1.5 shrink-0 rounded-full",
+              data?.state === "connected" ? "bg-emerald-500" :
+              !data || data.state === "failed" ? "bg-destructive" : "bg-amber-500",
+            )} />
+            <Link to="/cellular/data" className="hover:text-primary">{state}</Link>
+            {data && <Link to="/cellular/sim" className="hover:text-primary">· SIM {data.slot}</Link>}
           </div>
-          <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-            <span className="relative flex size-2 shrink-0">
-              {online && (
-                <span
-                  className={cn(
-                    "absolute size-full animate-ping rounded-full opacity-40",
-                    dot,
-                  )}
-                />
-              )}
-              <span className={cn("relative size-2 rounded-full", dot)} />
-            </span>
-            <span className="truncate">{stateText}</span>
-            {data && (
-              <span className="shrink-0 text-muted-foreground/70">
-                · SIM{data.slot}
-              </span>
-            )}
-            {data?.addresses[0] && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="truncate tabular-nums text-xs text-muted-foreground/70">
-                    · {data.addresses[0]}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="flex flex-col gap-0.5">
-                  {data.addresses.map((a) => (
-                    <span key={a} className="tabular-nums">
-                      {a}
-                    </span>
-                  ))}
-                </TooltipContent>
-              </Tooltip>
-            )}
+        </div>
+        {modem && <SignalBars bars={modem.bars} />}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="-mx-1.5 text-muted-foreground" aria-label={t("dashboard.device.more")}>
+              <EllipsisIcon />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem asChild><Link to="/cellular/signal">{t("dashboard.hero.mobile")}</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link to="/cellular/data">{t("dashboard.data.title")}</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link to="/cellular/traffic">{t("dashboard.hero.usage")}</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link to="/system/overview">{t("dashboard.hero.system")}</Link></DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </header>
+      {modem?.registered && <ServingCell />}
+      {data?.addresses[0] && (
+        <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+          <span className="shrink-0 text-muted-foreground">{t("dashboard.network.address")}</span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Link to="/cellular/data" className="truncate font-medium tabular-nums hover:text-primary">
+                {data.addresses[0]}{data.addresses.length > 1 && ` +${data.addresses.length - 1}`}
+              </Link>
+            </TooltipTrigger>
+            <TooltipContent className="flex flex-col gap-1">
+              {data.addresses.map((address) => <span key={address}>{address}</span>)}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      )}
+      <div className="border-t border-border/70 pt-3">
+        <SignalGrid points={modem?.registered ? signal : []} />
+      </div>
+    </article>
+  );
+}
+
+export function PlanCard({ s }: { s: DashboardStatus }) {
+  const traffic = ok(s.traffic);
+  const balance = ok(s.balance);
+  const cycle = traffic?.clock ? traffic.cycle : null;
+  const cap = traffic?.cap;
+  const remaining = cycle && cap && cap.bytes > 0 ? cap.bytes - cycle.used : null;
+  const percent = cycle && cap && cap.bytes > 0 ? (cycle.used / cap.bytes) * 100 : null;
+
+  return (
+    <section className="flex min-w-0 flex-col gap-3 rounded-2xl bg-card p-4 text-card-foreground">
+      <Link to="/cellular/traffic" className="group flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <h2 className="text-sm font-semibold group-hover:text-primary">{t("dashboard.network.cycle")}</h2>
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+            {cycle && t("dashboard.hero.daysLeft", { n: cycle.days_left })}
+            <ChevronRightIcon className="size-3.5" />
           </span>
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {modem && <SignalBars bars={modem.bars} />}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="text-muted-foreground"
-                aria-label={t("dashboard.device.more")}
-              >
-                <EllipsisIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem asChild>
-                <Link to="/cellular/signal">{t("dashboard.hero.mobile")}</Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link to="/cellular/data">{t("dashboard.data.title")}</Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link to="/cellular/traffic">{t("dashboard.hero.usage")}</Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link to="/system/overview">{t("dashboard.hero.system")}</Link>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </header>
-
-      {/* 2 · the live speed: download and upload side by side, each over its own curve */}
-      <section className="grid grid-cols-2 divide-x pb-2.5">
-        <div className="flex min-w-0 flex-col gap-0.5 ps-4 pe-3">
-          <Speed dir="down" value={rate?.rx ?? null} />
-          <SpeedChart k="rx" points={rates} />
-        </div>
-        <div className="flex min-w-0 flex-col gap-0.5 ps-3 pe-4">
-          <Speed dir="up" value={rate?.tx ?? null} />
-          <SpeedChart k="tx" points={rates} />
-        </div>
-      </section>
-
-      {/* 3 · data used this cycle (today beside the total, filled to how far it has gone) and the SIM's balance */}
-      {(traffic || balance) && (
-        <section className="flex gap-2 border-t px-4 py-2.5">
-          {traffic && (
-            <Link
-              to="/cellular/traffic"
-              className="relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden rounded-xl bg-muted/80 px-3 py-2 transition-colors hover:bg-muted"
-            >
-              {fill != null && fill > 0 && (
-                <span
-                  aria-hidden
-                  className={cn(
-                    "absolute inset-y-0 left-0 transition-[width] duration-500",
-                    fillTone,
-                  )}
-                  style={{ width: `${fill}%` }}
-                />
-              )}
-              <span className="relative flex items-baseline justify-between gap-3">
-                <span className="flex min-w-0 items-baseline gap-2 truncate">
-                  <span className="shrink-0 text-xs font-medium text-muted-foreground">
-                    {t("dashboard.hero.usage")}
-                  </span>
-                  <AnimatedNumber
-                    value={traffic.cycle.used}
-                    format={(v) => split(formatBytes(v))[0]}
-                    className="tabular-nums text-base leading-tight font-semibold"
-                  />
-                  <span className="-ms-1 text-xs font-medium text-muted-foreground">
-                    {split(formatBytes(traffic.cycle.used))[1]}
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    /{" "}
-                    {capped ? (
-                      <span className="tabular-nums">
-                        {formatBytes(traffic.cap.bytes)} ·{" "}
-                        {Math.round(used ?? 0)}%
-                      </span>
-                    ) : (
-                      t("dashboard.device.unlimited")
-                    )}
-                  </span>
-                </span>
-                <span className="flex shrink-0 items-baseline gap-2 text-xs text-muted-foreground">
-                  <span>
-                    {t("dashboard.hero.today")}{" "}
-                    <AnimatedNumber
-                      value={traffic.today.rx + traffic.today.tx}
-                      format={(v) => formatBytes(v)}
-                      className="tabular-nums font-semibold text-foreground"
-                    />
-                  </span>
-                  <span className="tabular-nums">
-                    {t("dashboard.hero.daysLeft", {
-                      n: traffic.cycle.days_left,
-                    })}
-                  </span>
-                </span>
+        {cycle && cap ? (
+          <>
+            <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+              <AnimatedNumber value={cycle.used} format={formatBytes} className="text-xl font-semibold" />
+              <span className="text-xs text-muted-foreground">
+                / {cap.bytes > 0 ? formatBytes(cap.bytes) : t("dashboard.device.unlimited")}
               </span>
-            </Link>
-          )}
-          {balance && <BalanceTile b={balance} />}
-        </section>
-      )}
-
-      {/* 4 · the signal's recent readings */}
-      <section className="border-t px-4 pt-2.5 pb-3">
-        <SignalGrid points={signal} />
-      </section>
-    </article>
+              {percent != null && (
+                <span className={cn("ms-auto text-sm font-medium", percent > 100 ? "text-destructive" : "text-primary")}>
+                  {percent.toFixed(1)}%
+                </span>
+              )}
+            </div>
+            {percent != null && (
+              <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted">
+                <div
+                  className={cn("h-full rounded-full motion-safe:transition-[width]",
+                    cap.level === "over" ? "bg-destructive" : cap.level === "warn" ? "bg-amber-500" : "bg-primary",
+                  )}
+                  style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+                />
+              </div>
+            )}
+            <div className="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground tabular-nums">
+              <span>{cycle.start.slice(5)} – {cycle.last.slice(5)}</span>
+              {remaining != null && (
+                <span>{t(remaining < 0 ? "dashboard.network.over" : "dashboard.network.left", { size: formatBytes(Math.abs(remaining)) })}</span>
+              )}
+            </div>
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {traffic && !traffic.clock ? t("dashboard.timeline.clock") : t("dashboard.network.trafficUnavailable")}
+          </p>
+        )}
+      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+        <div className="flex flex-col gap-1">
+          <span className="text-xs text-muted-foreground">{t("dashboard.network.today")}</span>
+          <AnimatedNumber
+            value={traffic?.clock ? traffic.today.rx + traffic.today.tx : null}
+            format={formatBytes}
+            className="text-base font-semibold"
+          />
+        </div>
+        {balance && <BalanceTile b={balance} />}
+      </div>
+    </section>
   );
 }

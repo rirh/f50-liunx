@@ -73,18 +73,28 @@ export function useStaggerIn(
   const done = useRef(false);
   useLayoutEffect(() => {
     if (!ready || done.current || !ref.current) return;
-    done.current = true;
-    if (prefersReducedMotion()) return;
+    if (prefersReducedMotion()) {
+      done.current = true;
+      return;
+    }
     const nodes = Array.from(ref.current.querySelectorAll<HTMLElement>(selector));
     if (nodes.length === 0) return;
+    done.current = true;
+    let finished = false;
     const step = nodes.length > 1 ? 0.3 / (nodes.length - 1) : 0;
     const controls = animate(
       nodes,
       { opacity: [0, 1], y: [10, 0], scale: [0.985, 1] },
       { duration: 0.7, ease: APPLE_EASE, delay: stagger(step) },
     );
+    void controls.then(() => {
+      finished = true;
+    });
     return () => {
-      controls.stop();
+      if (!finished) {
+        controls.cancel();
+        done.current = false;
+      }
       for (const n of nodes) {
         n.style.opacity = "";
         n.style.transform = "";

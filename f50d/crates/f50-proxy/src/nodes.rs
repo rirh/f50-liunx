@@ -164,6 +164,41 @@ pub(crate) fn replace_subscription_nodes(p: &mut Profile, idx: usize, fresh: Vec
     unique_names(p);
 }
 
+/// The physical hop, independent of a subscription's node names and IDs.
+/// TCP failures can affect several protocols and ports on the same host.
+/// A QUIC-capable OnLink can also fall back to TCP, so its failure alone
+/// should not penalize either a native UDP transport or a TCP-only entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Transport {
+    Tcp,
+    Udp,
+    QuicWithFallback,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Entry {
+    host: String,
+    transport: Transport,
+}
+
+impl Entry {
+    fn from_hop(hop: &Node) -> Self {
+        let transport = match hop.protocol.as_str() {
+            "hysteria" | "hysteria2" | "tuic" | "wireguard" => Transport::Udp,
+            // Older engines only reported the validated endpoint in the summary.
+            "onlink" if hop.onlink_quic_port.map_or_else(|| hop.summary.ends_with(" + QUIC"), |port| port > 0) => {
+                Transport::QuicWithFallback
+            }
+            _ => Transport::Tcp,
+        };
+        Self { host: hop.server.trim_end_matches('.').to_ascii_lowercase(), transport }
+    }
+
+    pub fn prefers_udp(&self) -> bool {
+        self.transport != Transport::Tcp
+    }
+}
+
 /// A node another one could be replaced by: `(id, name, link, via links)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Candidate {
@@ -172,18 +207,24 @@ pub(crate) struct Candidate {
     pub link: String,
     pub via: Vec<String>,
     // The actual first hop may be a front proxy shared by several exits.
-    entry: String,
+    pub entry: Entry,
+    // Final-hop relay support, independent of the first hop's transport.
+    pub udp_relay: bool,
 }
 
 pub(crate) fn candidate(p: &Profile, n: &Node) -> Option<Candidate> {
     let hops = chain(p, n).ok()?;
-    let entry = hops.last().copied().unwrap_or(n).server.trim_end_matches('.').to_ascii_lowercase();
+    let entry = Entry::from_hop(hops.last().copied().unwrap_or(n));
+    // Match the engine's smart-group admission. In particular, OnLink
+    // over TCP can carry UDP, while a UDP first hop alone proves nothing.
+    let udp_relay = matches!(n.protocol.as_str(), "onlink" | "vless") || (n.protocol == "hysteria2" && hops.is_empty());
     Some(Candidate {
         id: n.id.clone(),
         name: n.name.clone(),
         link: n.link.clone(),
         via: hops.into_iter().map(|hop| hop.link.clone()).collect(),
         entry,
+        udp_relay,
     })
 }
 
@@ -191,7 +232,7 @@ pub(crate) fn candidate(p: &Profile, n: &Node) -> Option<Candidate> {
 pub(crate) const MAX_CANDIDATES: usize = 12;
 
 /// The usable nodes that could replace `current`: the same subscription's (the local nodes for a local one),
-/// known-good by their last delay first, then untested, then the ones that failed last time.
+/// distinct physical entries first, ordered by positive latency, then untested. Failed probes come last.
 pub(crate) fn candidates(p: &Profile, current: &str, delays: &HashMap<String, Option<i64>>) -> Vec<Candidate> {
     let pool: Vec<&Node> = match p.subscriptions.iter().find(|s| s.nodes.iter().any(|n| n.id == current)) {
         Some(s) => s.nodes.iter().collect(),
@@ -202,12 +243,12 @@ pub(crate) fn candidates(p: &Profile, current: &str, delays: &HashMap<String, Op
         .filter(|n| n.usable() && n.id != current)
         .filter_map(|n| candidate(p, n))
         .map(|c| match delays.get(&c.name) {
-            Some(Some(ms)) => (0, *ms, c),
+            Some(Some(ms)) if *ms > 0 => (0, *ms, c),
             None => (1, 0, c),
-            Some(None) => (2, 0, c),
+            _ => (2, 0, c),
         })
         .collect();
-    ranked.sort_by_key(|(rank, ms, _)| (*rank, *ms));
+    ranked.sort_by_key(|(rank, ms, c)| (*rank, *ms, !c.udp_relay));
     // Subscriptions often group several protocols on one server. Probe other
     // entries first, keeping untried transports ahead of known failures.
     let mut seen = HashSet::new();
@@ -217,7 +258,7 @@ pub(crate) fn candidates(p: &Profile, current: &str, delays: &HashMap<String, Op
     let mut ordered: Vec<_> = ranked
         .into_iter()
         .map(|(rank, _, c)| {
-            let repeated = !c.entry.is_empty() && !seen.insert(c.entry.clone());
+            let repeated = !c.entry.host.is_empty() && !seen.insert(c.entry.clone());
             ((rank == 2, repeated), c)
         })
         .collect();

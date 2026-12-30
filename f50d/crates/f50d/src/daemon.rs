@@ -120,6 +120,7 @@ async fn daemon() -> Result<()> {
     install_acl(&platform, &api).await;
 
     wiring::start(&services, &platform, &cfg, &tracker, &shutdown);
+    api.run_history(&tracker, shutdown.clone());
     let (notifier, notes) = f50_ubus::notifier(&f50_api::live::STREAMS);
     if let [Some(legacy), Some(leased)] = f50_api::live::STREAMS.map(|name| notifier.subscribed(name)) {
         let publish: f50_api::live::Publish = Arc::new(move |object, kind, v| notifier.notify(object, kind, v));

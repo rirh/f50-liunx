@@ -116,6 +116,8 @@ export default {
     testAll: "全部测速",
   },
   node: {
+    onlinkQUIC: "直连时优先使用 QUIC，网络不可用时回退到新版 TCP。仅使用 TCP 时，两项均留空。",
+    onlinkRefresh: "请刷新订阅或重新导入 wire=3 的 OnLink 链接，旧版链接无法使用。",
     viaTag: "经 {name}",
     broken: "节点配置有问题，暂时用不了",
     via: "前置代理",
@@ -234,6 +236,7 @@ export default {
       address: "本地地址",
       version: "版本",
       name: "备注",
+      quicPort: "QUIC 端口",
       publicKey: "公钥",
       hopPorts: "端口跳跃",
       security: "安全",
@@ -584,6 +587,10 @@ export default {
       showAll: "显示全部",
       route: { proxy: "代理", direct: "直连", block: "拦截" },
       proxied: "代理",
+      carrier: { cold: "新建", standby: "预热", reuse: "复用" },
+      fallback: "QUIC 回退至 TCP",
+      quicRejected: "出口仅支持 TCP，已回复 ICMP 端口不可达",
+      synRetries: "SYN 重传至少 {n} 次",
       col: {
         host: "目标",
         source: "设备",
@@ -628,7 +635,7 @@ export default {
     },
     failover: {
       label: "自动切换节点",
-      hint: "节点连续两次不通时自动切换同订阅节点",
+      hint: "当前节点失联后，优先尝试不同入口，连续两次转发成功才切换。开启断线断网保护后不自动切换。",
     },
     youtubeTCP: {
       label: "OnLink 优先用 TCP 播放 YouTube",

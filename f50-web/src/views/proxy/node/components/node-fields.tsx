@@ -387,6 +387,26 @@ export function SecurityFields({ form, set }: Props) {
         options={securityOptions}
         onChange={set("security")}
       />
+      {isOnLink && (
+        <>
+          <TextField
+            label={t("proxy.form.field.quicPort")}
+            value={form.quicPort}
+            onChange={(v) => set("quicPort")(v.replace(/\D/g, ""))}
+            placeholder="1–65535"
+            inputMode="numeric"
+          />
+          <TextField
+            label="QUIC SNI"
+            value={form.quicSni}
+            onChange={set("quicSni")}
+            placeholder="node.example.com"
+          />
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            {t("proxy.node.onlinkQUIC")}
+          </p>
+        </>
+      )}
       {showSni && (
         <TextField
           label="SNI"

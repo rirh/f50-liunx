@@ -161,6 +161,15 @@ impl Data {
         &self.inner.cfg
     }
 
+    /// Passive dashboard sample: connection phase and its monotonic start, bearer device, and
+    /// the traffic sampler's clock trust. No UCI or netifd queries, even while disconnected.
+    pub fn bearer_sample(&self) -> (Phase, Option<std::time::Instant>, String, bool) {
+        let clock = self.traffic().counts().trusted;
+        let st = self.state();
+        let device = st.bearer.as_ref().map_or_else(|| self.device(), |b| b.device.clone());
+        (st.phase, st.since, device, clock)
+    }
+
     pub(crate) fn at(&self) -> &At {
         &self.inner.at
     }

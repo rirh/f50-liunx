@@ -119,7 +119,7 @@ function Eye({ open, reduceMotion }: { open: boolean; reduceMotion: boolean }) {
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="size-5 overflow-visible"
+      className="size-4 overflow-visible"
     >
       <clipPath id={clipId}>
         <motion.path initial={false} animate={lid} transition={transition} />
@@ -239,7 +239,7 @@ export function PasswordInput({
     >
       <div
         data-slot="password-input-field"
-        className="relative flex h-12 items-center rounded-xl bg-[#F4F4F9] text-black shadow-[0_1px_2px_rgba(0,0,0,0.04),0_2px_8px_rgba(0,0,0,0.05)] dark:bg-[#262626] dark:text-white dark:shadow-none"
+        className="relative flex h-8 items-center rounded-lg border border-transparent bg-input text-foreground transition-colors has-disabled:bg-input/50 has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50 has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:ring-3 has-[[aria-invalid=true]]:ring-destructive/20 dark:has-[[aria-invalid=true]]:border-destructive/50 dark:has-[[aria-invalid=true]]:ring-destructive/40"
       >
         <div className="relative h-full min-w-0 flex-1">
           <input
@@ -271,7 +271,7 @@ export function PasswordInput({
               onBlur?.(event);
             }}
             className={cn(
-              "absolute inset-0 size-full bg-transparent pl-4 pr-2 font-mono text-base text-transparent caret-transparent outline-none [-webkit-text-fill-color:transparent] selection:bg-transparent placeholder:text-transparent autofill:shadow-[inset_0_0_0_100px_#F4F4F9] dark:autofill:shadow-[inset_0_0_0_100px_#262626] [&::-ms-reveal]:hidden",
+              "absolute inset-0 size-full bg-transparent pr-2 pl-2.5 font-mono text-base text-transparent caret-transparent outline-none [-webkit-text-fill-color:transparent] selection:bg-transparent placeholder:text-transparent autofill:opacity-0 md:text-sm [&::-ms-reveal]:hidden",
               inputClassName,
             )}
           />
@@ -279,10 +279,10 @@ export function PasswordInput({
           <div
             aria-hidden
             data-slot="password-input-display"
-            className="pointer-events-none absolute inset-y-0 left-4 right-2 overflow-hidden font-mono text-base"
+            className="pointer-events-none absolute inset-y-0 right-2 left-2.5 overflow-hidden font-mono text-base md:text-sm"
           >
             {!password && placeholder && (
-              <span className="absolute inset-y-0 left-0 flex items-center font-sans text-black/40 dark:text-white/40">
+              <span className="absolute inset-y-0 left-0 flex items-center font-sans text-muted-foreground">
                 {placeholder}
               </span>
             )}
@@ -293,7 +293,7 @@ export function PasswordInput({
             >
               {focused && selection.end > selection.start && (
                 <span
-                  className="absolute top-1/2 h-6 -translate-y-1/2 rounded bg-[var(--brand,#0088ff)]/25"
+                  className="absolute top-1/2 h-5 -translate-y-1/2 rounded bg-primary/25"
                   style={{
                     left: `${selection.start}ch`,
                     width: `${selection.end - selection.start}ch`,
@@ -318,7 +318,7 @@ export function PasswordInput({
                   animate={{ opacity: [1, 1, 0, 0] }}
                   transition={BLINK}
                   style={{ left: `${selection.end}ch` }}
-                  className="absolute top-1/2 -ml-px h-5 w-0.5 -translate-y-1/2 rounded-full bg-black dark:bg-white"
+                  className="absolute top-1/2 -ml-px h-[1.15em] w-0.5 -translate-y-1/2 rounded-full bg-current"
                 />
               )}
             </div>
@@ -333,7 +333,7 @@ export function PasswordInput({
           disabled={disabled}
           onPointerDown={(event) => event.preventDefault()}
           onClick={toggle}
-          className="mr-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-black/50 outline-none transition-colors hover:text-black focus-visible:ring-2 focus-visible:ring-ring/50 dark:text-white/50 dark:hover:text-white"
+          className="mr-1 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <Eye open={visible} reduceMotion={reduceMotion} />
         </button>

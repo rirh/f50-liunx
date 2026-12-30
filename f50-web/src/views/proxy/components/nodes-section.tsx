@@ -77,7 +77,7 @@ export function NodesSection({ profile }: { profile: Profile }) {
   });
 
   const rows = (nodes: ProxyNode[]) => (
-    <div className="divide-y md:grid md:grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] md:gap-2 md:divide-y-0">
+    <div className="divide-y divide-border/60 md:grid md:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] md:gap-2.5 md:divide-y-0">
       {nodes.map((n) => (
         <NodeRow
           key={n.id}
@@ -101,7 +101,7 @@ export function NodesSection({ profile }: { profile: Profile }) {
   return (
     <section
       aria-label={t("proxy.nodes.title")}
-      className="flex flex-col gap-2.5 md:gap-3.5"
+      className="flex flex-col gap-3 md:gap-5"
     >
       {profile.subscriptions.map((s) => (
         <NodeGroup

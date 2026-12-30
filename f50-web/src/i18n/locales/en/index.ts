@@ -3,6 +3,8 @@ import app from "./app";
 import cellular from "./cellular";
 import common from "./common";
 import dashboard from "./dashboard";
+import { dashboardChart } from "./dashboard-chart";
+import { dashboardClients } from "./dashboard-clients";
 import maintenance from "./maintenance";
 import nav from "./nav";
 import network from "./network";
@@ -17,6 +19,8 @@ const en: Messages = {
   app,
   nav,
   dashboard,
+  dashboardChart,
+  dashboardClients,
   cellular,
   sms,
   network,

@@ -7,12 +7,14 @@
 //!   frontend to discover the API and for the generated reference;
 //! - [`live`]: `f50.live`, the read methods a page shows live, pushed to subscribers while a page wants them;
 //! - [`samples`]: the readings behind the live topics, shared by the topics and `f50.status`;
+//! - [`history`]: rolling network summaries sampled even without a console subscription;
 //! - [`acl`]: the rpcd ACL generated from the same table, so access can never drift from the code.
 //!
 //! Objects that are only for the device itself (netifd's protocol handler, hotplug) are kept apart in
 //! [`Api::internal`] and never appear in an ACL: uhttpd refuses them to every login.
 
 pub mod acl;
+mod history;
 pub mod live;
 pub mod meta;
 pub mod openapi;
@@ -52,6 +54,7 @@ pub struct Api {
     all: Arc<Vec<Object>>,
     /// The live topics (their producers start in [`Api::run_live`]).
     live: live::Live,
+    history: history::History,
 }
 
 impl Api {
@@ -71,6 +74,8 @@ impl Api {
         public.push(f50_at::terminal::object(s.at.clone(), s.jobs.clone(), &s.paths));
         let snapshot = Arc::new(public.clone());
         let samples = samples::Samples::default();
+        let history = history::History::new(s, snapshot.clone(), samples.clone());
+        public.push(history.object());
         public.push(status::object(snapshot, samples.clone()));
         // the live topics read through the same table, f50.status included, and the same readings
         let live = live::Live::new(Arc::new(public.clone()), samples);
@@ -80,7 +85,7 @@ impl Api {
         let described = public.clone();
         public.push(meta::object(described));
         let all = public.iter().chain(internal.iter()).cloned().collect();
-        Api { public: Arc::new(public), internal: Arc::new(internal), all: Arc::new(all), live }
+        Api { public: Arc::new(public), internal: Arc::new(internal), all: Arc::new(all), live, history }
     }
 
     pub fn public(&self) -> &[Object] {
@@ -99,6 +104,11 @@ impl Api {
     /// One call, through validation, into the envelope.
     pub async fn call(&self, object: &str, method: &str, req: &Value) -> Value {
         f50_core::rpc::envelope(&f50_core::rpc::dispatch(&self.all, object, method, req).await)
+    }
+
+    /// Start the passive ledger independently of live feeds or subscriptions.
+    pub fn run_history(&self, tracker: &tokio_util::task::TaskTracker, shutdown: tokio_util::sync::CancellationToken) {
+        tracker.spawn(self.history.clone().run(shutdown));
     }
 
     /// Publishes live topics to the subscribed streams (see [`live::Live::run`]).

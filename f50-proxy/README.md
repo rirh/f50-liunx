@@ -54,7 +54,12 @@ the usual refresh schedule with them.
 - A confirmed QUIC request to UDP 443 on a TCP-only exit can receive
   a rate-limited ICMP port-unreachable response on its LAN interface.
   This requires packet information and `CAP_NET_RAW`. Applications
-  decide whether to retry over TCP.
+  decide whether to retry over TCP. Connection history marks a successful
+  send with `quic_rejected`. The status log counts these replies separately.
+- On the selected single-hop OnLink route, a failed QUIC path recovery
+  can start a 30-second TCP cooldown for new traffic, including DoH and
+  health checks. An OPEN already sent is never repeated. Look for
+  `onlink: QUIC recovery` and `transport=tcp_fallback` in the core log.
 
 ## On the device
 
@@ -78,7 +83,10 @@ Update both checkout pins in [the firmware release workflow](../.github/workflow
 are published. For a device already running OpenWrt, `make deploy-proxy ONE_NODE=/path/to/one-node` updates just the
 proxy service and binary.
 
-Refresh the subscription after updating the binary. The shared core advertises `onlink`, with `onlink-warm` and `onlink-bulk-reuse` for the optional features. The gateway adds `warm=1` and `bulkReuse=1` when the node advertises the corresponding capability. The native client applies bulk reuse on higher-latency TCP connections.
+Upgrade the server and node runtime before the F50 engine and console. Refresh the subscription after updating the binary.
+OnLink requires `wire=3`. Replace any old manually saved links. QUIC is preferred when the direct endpoint has both
+`quicPort` and `quicSni`. A network failure during QUIC setup can fall back to wire 3 TCP.
+The shared core advertises `onlink`, `onlink-wire-3` and `onlink-quic`, with `onlink-warm` and `onlink-bulk-reuse` for the optional features. The gateway adds `warm=1` and `bulkReuse=1` when the node advertises the corresponding capability. The native client applies bulk reuse on higher-latency TCP connections.
 
 f50d writes the token file (0600) before the service starts. The engine is idle until f50d sends `/v1/start` with
 `mode: "gateway"`; f50d then installs the nftables table `inet f50_proxy` and the fwmark-1 policy route that bring

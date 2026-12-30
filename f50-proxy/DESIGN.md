@@ -95,9 +95,16 @@ Owns:
   proxy dial or DoH timeouts across multiple destinations within 5 s expedites a health check. The engine confirms
   a miss through an independent target and retries on a fresh transport before reporting the node down.
   With auto failover enabled, f50d tests up to 12 same-subscription alternatives (local nodes for a local node)
-  per round, preferring distinct first-hop servers. Up to three forwarding probes run concurrently. The first
-  success can replace the selected outbound via `/v1/switch` after a state recheck. A full reapply covers older
-  engines or an unconfirmed switch. Retry after 20 s when none answered and allow 60 s after a switch.
+  per round, with up to six probes in flight and a 10 s deadline. The physical entry is the last front
+  hop, or the node itself. TCP ports on one host share a 90 s cooldown. Native UDP and OnLink with QUIC
+  available have separate groups. Prefer distinct entries and include another transport in the first
+  batch when available. If all other options fail, a cooling entry can be checked again.
+  A candidate must forward two independent requests with a 2 s gap. When a TCP-only exit qualifies first,
+  wait at most 60 ms within the original deadline for probes already in flight. Prefer a UDP-capable
+  final hop if its confirmation delay is within 30 ms of the best TCP-only result. The optional switch
+  source is `failover` for the supervisor and `selection` for a profile selection. Recheck the selection and run before
+  `/v1/switch`. A full reapply covers older engines or an unconfirmed switch. Retry after 10 s when none
+  qualified and allow 30 s after a switch. Manual selection ignores cooldowns.
 - **Firewall** (only while running; removed on off and at f50d shutdown):
   - `nft -f` a whole table `inet f50_proxy` (replace atomically: `delete table` + definition in one file):
     - sets: `bypass4`/`bypass6` (private, loopback, link-local, multicast, CGNAT `100.64.0.0/10`, reserved),
@@ -157,7 +164,8 @@ Owns:
 - `Node`: `{"id","name","kind","protocol","server","port","link","summary","problem":null|string,"warnings":[],"via":null|id}`
   (the engine's `Node` plus `id` and `via`). Subscription node ids are `<sub id>-<n>` (1-based); after a refresh the
   selection follows the node's name. Names are made unique across all nodes (`name (2)`) before they reach the engine,
-  because rules and groups refer to nodes by name.
+  because rules and groups refer to nodes by name. An optional `onlink_quic_port` indicates that the
+  node advertises a QUIC listener. The connection's `onlink_carrier` shows the actual transport.
 - `Config` holds `id`, `name`, `text`, `url`, `updated_at`, `builtin`, `pending_import` and the last check in `info`.
   The editor, storage, rule checks and gateway all use the same One Node YAML in `text`. The start request
   carries that YAML under the historical wire key `rules_json`. The daemon embeds `crates/f50-proxy/src/default.yaml`
@@ -228,7 +236,8 @@ Access: `R` = `f50-read`, `W` = admin. Everything that shows links, hosts or cli
   "health": null                          // the engine's Health passthrough or null
 }
 // GroupStatus {"name","type":"select|urltest|fallback","selected","nodes":[{"name","delay_ms":null|n,"alive"}]}
-// Conn {"id","start","end","network","host","ip","port","protocol","inbound","outbound","group","up","down","source","rule?","failure_stage?","error?"}
+// Conn {"id","start","end","network","host","ip","port","protocol","inbound","outbound","group","up","down","source","rule?","failure_stage?","error?","node?","dial_phase?","onlink_carrier?","onlink_quic_fallback?","quic_rejected?","node_syn_retry_peak?"}
+// node_syn_retry_peak is a lower bound sampled during a pending TCP handshake. Omission means no positive sample.
 // LogLine {"seq","time","run","level","text"}
 ```
 

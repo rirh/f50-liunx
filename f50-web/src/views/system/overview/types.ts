@@ -114,6 +114,21 @@ export interface ClientTraffic {
   download_bytes: number;
 }
 
+export interface ClientRate {
+  upload_bytes_s: number;
+  download_bytes_s: number;
+}
+
+export interface ClientTrafficWindow {
+  sampled_at: number | null;
+  interval_ms: number | null;
+  rates: Record<string, ClientRate> | null;
+  covered_s: number;
+  /** Includes active MACs that have since disconnected. */
+  day: Record<string, ClientTraffic> | null;
+  truncated: boolean;
+}
+
 export interface ClientLimit {
   cap_bytes: number;
   upload_kbps: number;
@@ -138,6 +153,7 @@ export interface Clients {
   limits?: Record<string, ClientLimit> | null;
   limits_active?: boolean;
   traffic?: Record<string, ClientTraffic> | null;
+  traffic_window?: ClientTrafficWindow | null;
 }
 
 /** One poll of the live figures, derived for the charts. */

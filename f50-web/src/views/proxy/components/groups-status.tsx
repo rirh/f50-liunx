@@ -35,13 +35,22 @@ export function GroupsStatus({
 }) {
   const [folded, setFolded] = useAtom(foldedAtom);
   if (!groups.length) return null;
+  const single = groups.length === 1;
   return (
     <section aria-label={t("proxy.groups.title")}>
-      <div className="grid items-start gap-2.5 lg:grid-cols-2 2xl:grid-cols-3">
+      <div
+        className={cn(
+          "grid items-start gap-2.5",
+          groups.length === 2
+            ? "lg:grid-cols-2"
+            : groups.length >= 3 && "lg:grid-cols-2 2xl:grid-cols-3",
+        )}
+      >
         {groups.map((g) => (
           <GroupBox
             key={g.name}
             group={g}
+            wide={single}
             note={
               routing !== "rule"
                 ? t("proxy.groups.idle", { mode: routingLabel(routing) })
@@ -60,11 +69,13 @@ export function GroupsStatus({
 
 function GroupBox({
   group,
+  wide,
   note,
   open,
   onOpenChange,
 }: {
   group: GroupStatus;
+  wide: boolean;
   note: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -110,7 +121,13 @@ function GroupBox({
         </Button>
       }
     >
-      <div className="divide-y">
+      <div
+        className={cn(
+          "divide-y divide-border/60",
+          wide &&
+            "md:grid md:grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] md:gap-1.5 md:divide-y-0 md:p-2",
+        )}
+      >
         {group.nodes.map((n) => {
           const isBuiltin = RESERVED_OUTBOUNDS.includes(n.name);
           const selected = n.name === group.selected;
@@ -135,11 +152,19 @@ function GroupBox({
                 }
               }}
               className={cn(
-                "flex min-h-8 items-center gap-2 px-3 py-1 outline-none",
+                "flex min-h-9 items-center gap-2 px-3.5 py-1.5 outline-none",
+                wide && "md:rounded-lg md:px-2.5",
                 pick && "focus-visible:bg-muted/60",
                 selected
-                  ? "bg-primary/[0.07]"
-                  : pick && "cursor-pointer hover:bg-muted/50",
+                  ? cn(
+                      "bg-primary/[0.08]",
+                      wide &&
+                        "md:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_24%,transparent)]",
+                    )
+                  : cn(
+                      wide && "md:bg-muted/40",
+                      pick && "cursor-pointer hover:bg-muted/60",
+                    ),
               )}
             >
               {n.name === "block" ? (
