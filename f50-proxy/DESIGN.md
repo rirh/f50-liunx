@@ -241,10 +241,17 @@ exit uses OnLink. Direct routes and other exits retain their normal behavior. A 
 Intentional blocks are counted separately and do not penalize smart groups.
 
 The three UDP drop counters count packets refused by the per-flow queue, shared byte budget and flow limit.
-The gateway queues up to 32 data packets per flow or 8 serial DNS queries, with 4 MiB shared across 256 flows.
+The gateway queues up to 32 data packets per flow or 8 serial DNS queries.
+UDP/53 can use a reserve of 16 flows and 256 KiB beyond the ordinary UDP limits of 256 flows and 4 MiB.
+Total admission is bounded at 272 flows and 4352 KiB of queued payload.
 They exclude kernel drops and link loss. The public status omits device addresses. The admin traffic page
 uses the existing connection snapshots for per-source and per-protocol rates. Short flows can age out of the
 200-entry closed history between polls. Failure counts describe the retained history for the current run.
+
+For the selected single-hop OnLink gateway, `health.stream_blocked` counts requests that encountered
+stream pressure on this route. `health.pool_saturated` signals sustained local capacity failures.
+The console displays a busy node separately from an unreachable one. Neither field changes failover
+or kill-switch decisions.
 
 For a comparison, keep the node and video fixed, restart playback at the same position after each change,
 and compare player resolution, buffer health and stalls alongside the video rates and QUIC block count.

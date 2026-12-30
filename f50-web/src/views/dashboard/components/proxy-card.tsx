@@ -22,6 +22,7 @@ import {
   PlugZapIcon,
   SigmaIcon,
 } from "lucide-react";
+import { proxyIssue } from "../health";
 
 /**
  * The proxy at a glance, under the device card: the node and state with the on/off switch, then the speeds, the
@@ -45,6 +46,7 @@ export function ProxyCard() {
   const nodeName = (running && s?.node?.name) || selected?.name;
   const RoutingIcon = ROUTING_ICON[routing];
 
+  const issue = proxyIssue(s);
   const h = running ? s?.health : null;
   const problem = h
     ? !h.online
@@ -152,6 +154,8 @@ export function ProxyCard() {
           value={
             problem ? (
               <span className="text-destructive">{problem}</span>
+            ) : issue ? (
+              <span className="text-amber-600 dark:text-amber-400">{issue.text}</span>
             ) : h?.delay_ms ? (
               <span className={latencyTone(h.delay_ms)}>{h.delay_ms} ms</span>
             ) : h ? (

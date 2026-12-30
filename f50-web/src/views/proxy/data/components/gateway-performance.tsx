@@ -161,6 +161,11 @@ export function GatewayPerformance({ status }: { status: ProxyStatus }) {
           ))}
         </div>
       )}
+      {status.health?.stream_blocked != null && (
+        <Row label={t("proxy.data.metrics.streamBlocked")}>
+          {status.health.stream_blocked}
+        </Row>
+      )}
       <Row label={t("proxy.data.metrics.queue")}>{g?.queue_drops}</Row>
       <Row label={t("proxy.data.metrics.budget")}>{g?.budget_drops}</Row>
       <Row label={t("proxy.data.metrics.flows")}>{g?.flow_drops}</Row>

@@ -209,6 +209,8 @@ function LiveCaption({
         ? t("proxy.hero.nodeDown")
         : null
     : null;
+  const nodeBusy =
+    s.routing !== "direct" && !s.blocked && h?.pool_saturated && !h.recovering;
 
   const dotClass = problem
     ? h?.online
@@ -216,7 +218,9 @@ function LiveCaption({
       : "bg-destructive"
     : failure
       ? "bg-destructive"
-      : TONE.goodBg;
+      : nodeBusy
+        ? TONE.warnBg
+        : TONE.goodBg;
 
   const delay =
     latency === "pending" ? (
@@ -246,11 +250,13 @@ function LiveCaption({
         </span>
       ) : (
         <>
-          {s.since != null && (
-            <>
-              <span>{clockDuration(now - s.since * 1000)}</span>
-              <span aria-hidden="true">·</span>
-            </>
+          {nodeBusy ? (
+            <span className={TONE.warn}>{t("proxy.hero.nodeBusy")}</span>
+          ) : s.since != null ? (
+            <span>{clockDuration(now - s.since * 1000)}</span>
+          ) : null}
+          {(nodeBusy || s.since != null) && (
+            <span aria-hidden="true">·</span>
           )}
           <button
             type="button"

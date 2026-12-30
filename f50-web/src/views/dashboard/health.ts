@@ -1,11 +1,21 @@
 /** What on the device needs a look, as short phrases for the page header; empty when all is well. */
 import { t } from "@/i18n";
+import type { ProxyStatus } from "@/views/proxy/types";
 import type { DashboardStatus } from "./types";
 
 export interface Issue {
   text: string;
   /** Red (broken) rather than amber (worth a look). */
   bad: boolean;
+}
+
+export function proxyIssue(proxy?: ProxyStatus): Issue | null {
+  if (!proxy?.enabled || proxy.blocked || proxy.state !== "running") return null;
+  const health = proxy.health;
+  if (proxy.routing === "direct" || !health?.online || !health.node_ok || health.recovering)
+    return null;
+  if (health.pool_saturated) return { text: t("proxy.hero.nodeBusy"), bad: false };
+  return null;
 }
 
 export function issuesOf(s: DashboardStatus): Issue[] {

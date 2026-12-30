@@ -169,6 +169,8 @@ export interface GroupStatus {
 export interface Health {
   online: boolean;
   node_ok: boolean;
+  pool_saturated?: boolean;
+  stream_blocked?: number;
   recovering?: boolean;
   delay_ms?: number;
   /** Unix ms. */
